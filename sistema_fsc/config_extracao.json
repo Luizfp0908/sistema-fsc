@@ -16,34 +16,34 @@
   "KE": {
     "centros": [
       "BE01",
-      "FST1",
+      "FS01",
       "GO01",
       "HZ01",
-      "ITA1",
+      "IT01",
       "JD01",
       "JT01",
       "MN01",
       "MU01",
       "PC01",
       "PI01",
-      "RD01",
+      "RV01",
       "RN01",
       "SL01",
       "SZ01"
     ],
     "nomes_centros": {
       "BE01": "Betim",
-      "FST1": "Feira de Santana",
+      "FS01": "Feira de Santana",
       "GO01": "Goiana",
       "HZ01": "Horizonte",
-      "ITA1": "Itajaí",
+      "IT01": "Itajaí",
       "JD01": "Jundiaí DI",
       "JT01": "Jundiaí TP",
       "MN01": "Manaus",
       "MU01": "Manaus II",
       "PC01": "Piracicaba II (Figueira)",
       "PI01": "Piracicaba",
-      "RD01": "Rio Verde",
+      "RV01": "Rio Verde",
       "RN01": "Rio Negro",
       "SL01": "São Leopoldo",
       "SZ01": "Suzano"
@@ -206,7 +206,7 @@
         "_incluir_mes_anterior": "Só quando janeiro estiver marcado: baixa também 31/dez do ano anterior (estoque inicial do ano)."
       },
       "ZS69": {
-        "_obs": "Tela 'Relatório de Embarques Realizados'. Campos simples primeiro (o SAP pode exigir obrigatórios antes de abrir uma setinha), depois a seleção múltipla dos grupos. Um arquivo por centro. Org. vendas 1220, data de emissão da NF do mês, grupos ARA/A-N/BET/APA/IXA, Detalhado; 'não convertido'.",
+        "_obs": "Tela 'Relatório de Embarques Realizados'. Campos simples primeiro (o SAP pode exigir obrigatórios antes de abrir uma setinha), depois a seleção múltipla dos grupos. Um arquivo por centro. Org. vendas 0020 e 1220 (as duas juntas, confirmado pelo Luiz em 11/12), data de emissão da NF do mês, grupos ARA/A-N/BET/APA/IXA, Detalhado; 'não convertido'.",
         "tcode": "ZS69",
         "arquivo": "{mm} - Faturamento SAP {centro} {mesabrev}{aa}.txt",
         "_arquivo": "'01 - Faturamento SAP BE01 Jan26.txt'",
@@ -247,6 +247,14 @@
           },
           {
             "acao": "multipla",
+            "rotulo": "Organização vendas",
+            "valores": [
+              "0020",
+              "1220"
+            ]
+          },
+          {
+            "acao": "multipla",
             "rotulo": "Grupo de Produto",
             "valores": [
               "ARA",
@@ -265,7 +273,7 @@
         ]
       }
     },
-    "_centros": "Jundiaí = JT01 (TP) e JD01 (DI) — JU01/JUN2 do manual antigo não existem no SAP. PL01 (Paulínia) foi desativado."
+    "_centros": "Feira de Santana = FS01, Itajaí = IT01, Rio Verde = RV01 (códigos do SAP, Luiz 11/12). Jundiaí = JT01 (TP) e JD01 (DI) — JU01/JUN2 do manual antigo não existem no SAP. PL01 (Paulínia) foi desativado."
   },
   "KR": {
     "centros": [

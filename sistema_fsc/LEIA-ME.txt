@@ -73,6 +73,23 @@ Acoes possiveis nos passos do config:
 
 3. TODO MES
 -----------
+JEITO RAPIDO (tela "Fechamento do mes", a primeira do menu):
+1. Abra o SAP Logon e entre no PROD (uma sessao so).
+2. Duplo clique em "Abrir Sistema.bat". A tela "Fechamento do mes" ja abre no mes anterior.
+3. Solte o export do BI do mes no quadro 3 (vai para C:\FSC\entrada).
+4. Digite o Total Waste da Controladoria na coluna TW e clique "Salvar Total Waste".
+5. Clique "Atualizar mes". O robo baixa MB51, ZPP12 e ZS69 de todos os centros (pula o que ja foi
+   baixado), importa tudo no banco C:\FSC\fsc.db e gera C:\FSC\relatorios\Resumo FSC KE <ano>.html.
+   No fim, "Abrir Resumo HTML". A tabela "O que ja chegou" mostra o que ainda falta por unidade.
+   - Se o SAP cair, o robo para, o Resumo sai com o que chegou; clique "Atualizar mes" de novo depois.
+   - O Resumo sai em HTML e em Excel (mesmas abas). No quadro 4 "Publicar no SharePoint", informe a pasta
+     do SharePoint sincronizada no PC (no SharePoint: botao Sincronizar). A cada atualizacao os dois
+     arquivos sao copiados para la. O Excel abre no navegador pelo SharePoint; o HTML o SharePoint baixa.
+   - "So recalcular": nao usa o SAP; so importa o que esta nas pastas e gera o Resumo (use depois de
+     soltar o BI ou mudar o Total Waste).
+   Linha de comando: python fechamento.py mes --ano 2026 --mes 11   (ou --sem-sap)
+
+PASSO A PASSO PELA TELA "EXTRAIR SAP" (escolher centros/transacoes a mao):
 1. Abra o SAP Logon e entre no PROD (uma sessao so; nao use o SAP enquanto o robo trabalha).
 2. Duplo clique em "Abrir Sistema.bat" e va em "Extrair SAP" (abre so no seu computador).
 3. Na pagina:
@@ -82,8 +99,9 @@ Acoes possiveis nos passos do config:
    Embaixo aparece quantos arquivos vao ser baixados. Clique Extrair e confirme.
 4. O quadro "Andamento" mostra a barra de progresso, quantos foram salvos, sem dados, ja existiam e os
    erros (com o motivo). O botao vira "Parar" enquanto roda. "Abrir pasta" abre C:\FSC\extracoes\KE.
-5. Terminou: as planilhas Movs, o Resumo e o relatorio HTML ja saem prontos no quadro "Andamento",
-   com botao "Abrir" em cada um. A ZS69 (faturamento) continua entrando pela pagina Resumo.
+5. Terminou: tudo entra no banco C:\FSC\fsc.db e o MESMO arquivo C:\FSC\relatorios\Resumo FSC KE <ano>.html
+   (e o .xlsx) e regravado; nao nasce um HTML novo a cada extracao. Botao "Abrir Resumo HTML" no Andamento.
+   As planilhas Movs antigas so sao atualizadas se voce clicar em "Atualizar tambem as planilhas Movs antigas".
 6. Para fechar o sistema, feche a janela "Sistema FSC" (preta) na barra de tarefas.
 
 Testar sem SAP: marque "So simular" na barra de baixo - roda tudo sem abrir o SAP.
@@ -119,3 +137,48 @@ sem internet e pode ir por e-mail/Teams. Para cada unidade:
   - TODAS as linhas da MB51 (100 por pagina), com busca, filtro de TMv, ordenacao e "Exportar CSV".
 Em Atualizar (Opcoes) fica marcado "gerar tambem o relatorio HTML do ano": cada atualizacao das
 Movs ja deixa o relatorio novo pronto. Referencia de tamanho: ~380 mil linhas = 7 MB.
+
+
+6. REGRAS EM PLANILHA (11/12/2026)
+----------------------------------
+As regras de TMv e os codigos de centro sairam do codigo e foram para a pasta "parametros":
+  parametros\tmvs_ke.csv           uma linha por TMv (abre no Excel): aba do Resumo, grupo do
+                                   relatorio, linha da Consolidacao, regra, status e quem aprovou.
+                                   So status "Aprovado" vale. TMv que aparecer nos dados sem regra
+                                   aprovada sai no Resumo como "EXCEÇÃO ... TMv sem regra aprovada".
+  parametros\centros_apelidos.csv  codigo da MB51 -> unidade do Resumo (IT01->ITA1, FS01->FST1, RV01->RD01).
+Para mudar uma regra: edite a linha no Excel, salve como CSV (separado por ponto e virgula) e rode de novo.
+
+
+7. FECHAMENTO COM BANCO (SQLite) E RESUMO EM HTML (dez/2026)
+------------------------------------------------------------
+Duplo clique em "Gerar Resumo HTML.bat" (pede o ano). Ele:
+  1) procura os arquivos nas pastas de config_fechamento.json ("pastas_entrada"; padrao
+     C:\FSC\extracoes\KE e C:\FSC\entrada, com subpastas) e reconhece cada um pelo conteudo:
+     MB51 (.xlsx do robo ou export direto), ZPP12 (.txt), ZS69 (.txt), export do BI (.xlsx);
+  2) grava tudo no banco C:\FSC\fsc.db com o SHA-256 de cada arquivo (importar de novo nao duplica;
+     ZPP12 refeita do mesmo centro/mes substitui a anterior; BI/ZS69 novos substituem os meses que trazem);
+  3) gera C:\FSC\relatorios\Resumo FSC KE <ano>.html e abre no navegador.
+Linha de comando: python fechamento.py tudo --ano 2026 [PASTA ...]   (ou: importar / relatorio)
+
+Abas do HTML:
+  Movs por unidade  TMv x mes (Jan..Dez + Total), agrupado por Tipo Cert; clique na TMv para ver os
+                    grupos de material (B-EKL, B-LLO...)
+  Resumo            os 15 indicadores da aba Resumo da planilha, mais a conferencia de disponibilidade
+  Consolidacao MP   estoque inicial + TMvs do mes - estoque final, por grupo (tem que dar zero)
+  Conferencias      EXCECAO (resolver antes de publicar) / ATENCAO (dado faltando ou regra aplicada)
+  Arquivos          de onde veio cada numero (arquivo, linhas, SHA-256) e a versao dos parametros
+
+Regras importantes:
+  - Linhas de SUBTOTAL do export da MB51 (sem documento e sem lote) sao ignoradas.
+  - O mes da linha da MB51 e o mes da extracao (o robo filtra pela data de LANCAMENTO). A coluna
+    "Data de entrada" do layout e a data de digitacao: um lancamento de 30/11 digitado em 01/12 fica
+    em novembro, que e o que casa com o estoque da ZPP12 de 30/11.
+  - Certificado / nao certificado: Tipo Cert pela tabela de maquinas (parametros/maquinas_papel.csv
+    + tipos_cert.csv). Lote fora da tabela (ex.: MN6L..., terceiros) = NAO certificado + aviso.
+  - Parametros em parametros/*.csv (abrir no Excel, separador ;):
+      tmvs_ke.csv        regra de cada TMv (so status "Aprovado" vale; TMv sem regra = EXCECAO)
+      unidades_ke.csv    unidades do Resumo e vigencia (PL01 so ate 2025)
+      centros_apelidos   FS01->FST1, IT01->ITA1, RV01->RD01, JT01->JU01, JD01->JUN2
+      zs69_grupos.csv    grupo da ZS69 -> linha do Faturamento "Outros" (preencher e marcar Aprovado)
+      total_waste.csv    refugo (%) por unidade e mes (Controladoria)

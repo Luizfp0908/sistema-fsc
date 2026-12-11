@@ -31,18 +31,15 @@ from openpyxl import load_workbook
 
 import gerar_movs as gm
 import gerar_resumo as gr
+import regras
 
 AQUI = Path(__file__).resolve().parent
 PASTA_RELATORIOS = "relatorios"                 # dentro da pasta "saida"
 TOLERANCIA_T = 0.5                              # |diferenca| ate 0,5 t = conciliado (igual ao App FSC)
 
-# grupo (linha do extrato) de cada tipo de movimento; o resto vai para "Outras TMv"
-GRUPOS_TMV = [
-    ("Recebimento", {"101", "102", "X11", "X12"}),
-    ("Consumo", {"261", "262"}),
-    ("Transf. realizadas", {"303", "304"}),
-    ("Transf. recebidas", {"305", "306"}),
-]
+# grupo (linha do extrato) de cada tipo de movimento, vindo de parametros/tmvs_ke.csv
+# (coluna "grupo_relatorio"); TMv fora da tabela vai para "Outras TMv"
+GRUPOS_TMV = [(g, ts) for g, ts in regras.grupos_relatorio() if g != "Outras TMv"]
 GRUPO_DE = {t: g for g, ts in GRUPOS_TMV for t in ts}
 
 
@@ -244,7 +241,7 @@ def executar(saida_dir, ano=None, centros=None, destino=None):
         pasta = saida_dir / PASTA_RELATORIOS
         pasta.mkdir(parents=True, exist_ok=True)
         sufixo = f" {ano}" if ano else ""
-        destino = pasta / f"Movimentacoes FSC{sufixo} {agora:%Y-%m-%d %Hh%M}.html"
+        destino = pasta / f"Movimentacoes FSC{sufixo}.html"      # sempre o mesmo arquivo, regravado
     destino = Path(destino)
     destino.write_text(montar_html(dados), encoding="utf-8")
     mb = destino.stat().st_size / 1048576

@@ -22,7 +22,8 @@ DE ONDE VEM CADA DADO
       para preenchimento manual.
 
 COMO FUNCIONA
-    - Cada centro e uma unidade do Resumo (veja CENTRO_PARA_UNIDADE se o codigo diferir).
+    - Cada centro e uma unidade do Resumo (veja parametros/centros_apelidos.csv se o codigo diferir).
+    - As TMvs de cada aba vem de parametros/tmvs_ke.csv (tabela homologada); TMv sem regra = EXCECAO.
     - So os meses que existem na planilha Movs sao escritos (o resto do Resumo,
       como os meses ja digitados a mao, nao e tocado).
     - Os valores sao gravados direto no arquivo (logo, comentarios, formatacao e
@@ -44,6 +45,7 @@ from xml.sax.saxutils import escape
 from openpyxl import load_workbook
 
 import gerar_movs as gm
+import regras
 
 # ----------------------------------------------------------------------------
 # CONFIGURACAO
@@ -57,18 +59,14 @@ ABA_ESTOQUES, ABA_FATURAMENTO, ABA_RESUMO = "Estoques", "Faturamento", "Resumo"
 ABA_CONS = "Consolidação MP"
 ABAS_MOV = [ABA_RECEB, ABA_CONSUMO, ABA_SAIDAS, ABA_ENTRADAS]
 
-# Tipos de movimento SAP (MB51) que alimentam cada aba - mesmos das notas de rodape do Resumo
-TIPOS_MOV = {
-    ABA_RECEB: {"X11", "X12", "101", "102"},
-    ABA_CONSUMO: {"261", "262"},
-    ABA_SAIDAS: {"303", "304"},
-    ABA_ENTRADAS: {"305", "306"},
-}
+# Tipos de movimento SAP (MB51) que alimentam cada aba. Vem da tabela de TMvs homologada
+# (parametros/tmvs_ke.csv, coluna "aba_resumo"); para mudar uma regra, edite o CSV.
+TIPOS_MOV = {aba: regras.tipos_por_aba().get(aba, set()) for aba in ABAS_MOV}
 TIPO_PARA_ABA = {t: aba for aba, ts in TIPOS_MOV.items() for t in ts}
 
 # Codigo do centro na planilha Movs -> codigo da unidade no Resumo, quando forem diferentes.
-# Ex.: o centro IT01 e a unidade "Itajai (ITA1)". Acrescente aqui os outros que diferirem.
-CENTRO_PARA_UNIDADE = {"IT01": "ITA1"}
+# Vem de parametros/centros_apelidos.csv (ex.: IT01 -> ITA1, FS01 -> FST1, RV01 -> RD01).
+CENTRO_PARA_UNIDADE = regras.apelidos_centros()
 
 # Faturamento: textos aceitos na coluna "Item" do arquivo simples -> (secao, rotulo na planilha)
 LER_FATURAMENTO = """
@@ -637,6 +635,11 @@ def preencher_consolidacao(ed, cons, d, nome_u, avisos):
     if soltos:
         avisos.append(f"{nome_u} / Consolidação: tipos sem linha (viram diferença): "
                       + ", ".join(f"{t} ({v:.1f} t)" for t, v in soltos[:6]))
+    sem_regra = regras.tmvs_sem_regra(t for t, v in d.tipos_abs.most_common() if v >= 0.0005)
+    if sem_regra:
+        avisos.append(f"EXCEÇÃO {nome_u}: TMv sem regra aprovada em parametros/tmvs_ke.csv: "
+                      + ", ".join(f"{t} ({d.tipos_abs[t]:.1f} t)" for t in sem_regra)
+                      + " - classifique antes de publicar o Resumo")
     return n
 
 
@@ -795,6 +798,8 @@ def ler_faturamento_bi(caminho):
         regs = defaultdict(lambda: [0.0, 0.0, 0.0])
         for r in wb[aba].iter_rows(min_row=i_cab + 2, values_only=True):
             ano, mes = get(r, mapa["ano"]), get(r, mapa["mes"])
+            if isinstance(ano, str) and ano.strip().isdigit():       # o BI exporta o ano como texto ('2026')
+                ano = int(ano.strip())
             if not isinstance(ano, (int, float)) or not 2000 <= ano <= 2100:
                 continue                                           # linhas de total ('Result.global')
             m = BI_MESES.get(txt(mes).upper()[:3]) if not isinstance(mes, (int, float)) else int(mes)
@@ -928,10 +933,15 @@ def ler_zs69(caminho):
     for lin in linhas:
         mc = RE_CENTRO.match(lin.strip())
         if mc:
-            centro, data = mc.group(1).upper(), None
+            # o cabeçalho (com "Centro:") se repete a cada página: só zera a data se o centro mudou
+            if mc.group(1).upper() != centro:
+                centro, data = mc.group(1).upper(), None
             continue
         if "total" in lin.lower():
-            data = None
+            # "Total do Dia" não zera a data: depois de uma quebra de página a mesma data continua sem
+            # ser repetida (5 linhas de BE01 em set/26 se perdiam assim). Só o total do centro zera.
+            if "centro" in lin.lower() or "organiza" in lin.lower():
+                data = None
             continue
         md = RE_DATA.match(lin)
         if md:
@@ -942,9 +952,9 @@ def ler_zs69(caminho):
         if data is None or not centro:
             continue
         grupo = _campo(lin, "Grupo Produto")
-        qtd, un = _num_bi(_campo(lin, "Qtde OV")), _campo(lin, "Un Med OV").upper()
-        if not qtd:
-            qtd, un = _num_bi(_campo(lin, "Peso Líquido")), _campo(lin, "Unid Med").upper()
+        # Peso Líquido embarcado. A "Qtd Ordem" é a quantidade da ORDEM de venda inteira (ex.: 1.800 t numa
+        # carga de 18 t) e não pode ser somada: conferido com o Resumo manual de jun/26 (BE01 ARA = 1.139,010 t).
+        qtd, un = _num_bi(_campo(lin, "Peso Líquido")), _campo(lin, "Unid Med").upper()
         fator = ZS69_PARA_TONELADA.get(un)
         if not grupo or not qtd or fator is None:
             continue
@@ -1065,7 +1075,7 @@ def gerar(modelo, saida_dir, faturamentos=()):
         print(f"\n--- Centro {centro} ({caminho.name}) ---")
         if i is None:
             print(f"[AVISO] centro {centro} nao corresponde a nenhuma unidade do Resumo - ignorado. "
-                  f"Se for o mesmo que uma unidade com outro codigo, ajuste CENTRO_PARA_UNIDADE no gerar_resumo.py.")
+                  f"Se for o mesmo que uma unidade com outro codigo, inclua o codigo em parametros/centros_apelidos.csv.")
             continue
         nome_u = unidades[i][0]
         print(f"  Unidade no Resumo: {nome_u}")
