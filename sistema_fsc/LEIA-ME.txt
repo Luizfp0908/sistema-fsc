@@ -1,0 +1,121 @@
+SISTEMA FSC - EXTRAIR SAP (macros) + MOVS + RESUMO
+===================================================
+Tudo num app so: duplo clique em "Abrir Sistema.bat". No menu da esquerda:
+  Extrair SAP  -> FLUXO COMPLETO num clique: o robo faz no SAP GUI o passo a passo do manual,
+                  grava os arquivos e, no fim, manda o MB51 e a ZPP12 para as planilhas Movs,
+                  atualiza o Resumo/Consolidacao e gera o relatorio HTML do ano.
+                  (caixa "No fim, atualizar planilhas, Resumo e relatorio"; usa a pasta e as
+                  opcoes da pagina Atualizar > Opcoes. Desmarcada: aparece o botao para mandar depois)
+  Atualizar / Criar / Resumo -> como antes (soltando arquivos)
+  Relatorio    -> gera um .html com uma tabela por unidade (ver item 5)
+O .bat instala sozinho o que faltar (openpyxl, xlsxwriter, pywin32).
+
+O robo grava os arquivos com nomes que o sistema reconhece:
+
+  KE  MB51   por centro x grupo (B-* | I-*+T-*) x mes, layout /FSCKE111,
+             deposito DP02 (GO01, PI01) ou DP01 (demais)
+             B-* ...... 01 - Mov Pap BE01 Jan26.xlsx      I-*/T-* .. 01 - Mov Terc BE01 Jan26.xlsx
+      ZPP12  posicao no ultimo dia do mes (em janeiro inclui tambem 31/dez do ano anterior)
+             B-* ...... 01 - Est Pap Klabin BE01 31Jan26.txt   I-*/T-* .. 01 - Est Pap Terc BE01 31Jan26.txt
+      ZS69   embarques, org. 1220, por centro, grupos ARA/A-N/BET/APA/IXA ....... 01 - Faturamento SAP BE01 Jan26.txt
+  KR  MB51   materiais da aba Insumos, GO01/PI01, layout /FSCKR111, deposito DP01 .. MB51_KR_GO01_202601.xlsx
+      ZSDR2  setores 11 e 14, variante /DBRANCO .................................. ZSDR2_GO01_202601.txt
+      MB5B   so totais - representacao hierarquica ............................... MB5B_GO01_202601.txt
+      ZPP50  producao, XLSX ...................................................... ZPP50_GO01_202601.xlsx
+
+Os arquivos vao para uma pasta por centro, com uma subpasta por transacao:
+  C:\FSC\extracoes\KE\BE01\MB51   \ZPP12   \ZS69   (o log fica em C:\FSC\extracoes\KE)
+Para mudar o local, edite "pasta_saida" no config_extracao.json. Por enquanto so o KE aparece na tela
+("trilhas_ativas" no config; para liberar o KR: ["KE", "KR"]).
+Cada execucao anota tudo em log_extracao.csv (OK / SEM DADOS / ERRO / JA EXISTIA, com a mensagem).
+Arquivo que ja existe nao e baixado de novo (marque "Baixar de novo" para refazer).
+
+
+1. ANTES DA PRIMEIRA VEZ
+------------------------
+a) SAP GUI Scripting precisa estar ligado:
+   - No SAP Logon: Opcoes (Alt+F12 > Opcoes) > Acessibilidade e scripting > Scripting >
+     marque "Ativar scripting" e DESMARQUE "Notificar quando um script se conectar..." e
+     "Notificar quando um script abrir uma conexao".
+   - No servidor, o parametro sapgui/user_scripting tem que estar TRUE. Se ao rodar aparecer
+     "scripting desligado", e com a TI/Basis (e uma liberacao, nao da para contornar).
+b) Aviso de seguranca "Permitir" ao gravar arquivo: em Opcoes > Seguranca > Configuracoes de seguranca >
+   Abrir configuracao de seguranca > adicione uma regra "Permitir" para a pasta C:\FSC\extracoes
+   (ou marque "Lembrar minha decisao" na primeira vez).
+c) Python 3.10+ instalado (marque "Add to PATH"). O .bat instala o pywin32 e o openpyxl.
+d) Confira no config_extracao.json o "formato_data" (o mesmo do seu usuario SAP) e, para o KR,
+   o caminho do "arquivo_insumos" (planilha Mov Insumos, aba Insumos, coluna Codigo SAP).
+
+
+2. COMPLETAR AS TRANSACOES Z (uma vez so)
+-----------------------------------------
+O robo acha cada campo pelo NOME que aparece na tela (ex.: "Centro", "Data de emissao da NF"), entao
+basta o print da tela de selecao para configurar uma transacao.
+
+Prontas:     MB51 (KE e KR), ZPP12 e ZS69 (configuradas pelos prints de 03/12/2026), MB5B (confira o
+             nome da opcao "So totais - representacao hierarquica").
+Faltando:    ZSDR2 e ZPP50 (aparecem como "(falta configurar)" na tela). Mande um print da tela de
+             selecao de cada uma, ou preencha voce mesmo no config_extracao.json, ex.:
+               {"acao": "texto", "rotulo": "Centro", "campo": "de", "valor": "{centro}"}
+               {"acao": "multipla", "rotulo": "Material", "valores": "{materiais}"}
+               {"acao": "marcar", "rotulo": "Analitico"}
+             "campo": de = 1o campo da linha | ate = 2o campo | multipla = botao da setinha | opcao = radio/checkbox
+Se algum nome nao for achado, o log diz qual. "Descobrir campos.bat" lista todos os nomes e IDs da tela.
+
+Deposito por centro: em "valores_por_centro" > "deposito" da MB51 ("*" = demais centros).
+
+Acoes possiveis nos passos do config:
+   texto (id, valor) | limpar (id) | marcar (id) | combo (id, valor) | multipla (botao, valores) |
+   multipla_excluir (botao, valores) | botao (id) | tecla (valor = numero da tecla) |
+   executar (F8) | salvar_txt (Lista > Gravar > Arquivo > nao convertido) | salvar_xlsx (Lista > Exportar > Planilha eletronica > XLSX)
+   Valores podem usar: {centro} {centros} {materiais} {deposito} {data_ini} {data_fim} {data_posicao} {ano} {mm} {mesabrev}
+
+
+3. TODO MES
+-----------
+1. Abra o SAP Logon e entre no PROD (uma sessao so; nao use o SAP enquanto o robo trabalha).
+2. Duplo clique em "Abrir Sistema.bat" e va em "Extrair SAP" (abre so no seu computador).
+3. Na pagina:
+     1 Periodo ..... ano nas setas e os meses que quiser (vem marcado o mes anterior)
+     2 Centros ..... clique para marcar/desmarcar (vem com todos; Todos / Limpar)
+     3 Transacoes .. MB51 (XLSX), ZPP12 (TXT), ZS69 (TXT)
+   Embaixo aparece quantos arquivos vao ser baixados. Clique Extrair e confirme.
+4. O quadro "Andamento" mostra a barra de progresso, quantos foram salvos, sem dados, ja existiam e os
+   erros (com o motivo). O botao vira "Parar" enquanto roda. "Abrir pasta" abre C:\FSC\extracoes\KE.
+5. Terminou: as planilhas Movs, o Resumo e o relatorio HTML ja saem prontos no quadro "Andamento",
+   com botao "Abrir" em cada um. A ZS69 (faturamento) continua entrando pela pagina Resumo.
+6. Para fechar o sistema, feche a janela "Sistema FSC" (preta) na barra de tarefas.
+
+Testar sem SAP: marque "So simular" na barra de baixo - roda tudo sem abrir o SAP.
+Linha de comando:  python extrair_sap.py --trilha KE --ano 2026 --de 11 --ate 11 [--centros BE01 GO01] [--transacoes MB51]
+
+
+4. CORRECOES (09/12/2026)
+------------------------
+- Centros KE: Jundiai e JT01 (TP) e JD01 (DI); JU01/JUN2 nao existem no SAP e o PL01 foi
+  desativado - essas tres davam ERRO em toda extracao.
+- ZPP12: depois de marcar "Analitico" (e de cada selecao multipla) o robo le a tela de novo
+  (antes usava o mapa velho da tela e podia nao achar "Deposito"/"Material").
+- Selecao multipla: se a area de transferencia falhar (Teams/Excel segurando), o robo confere e
+  digita os valores linha a linha. Antes, falha calada = ZPP12 de TODOS os materiais.
+- "Sem dados": mes/centro sem estoque (ex.: I-*/T-* que nao existe no centro) agora sai como
+  SEM DADOS. Antes o robo tentava salvar a tela de selecao e dava ERRO.
+- Aviso amarelo depois do F8: o robo da o 2o F8 sozinho; se o relatorio nao rodar, o log mostra
+  a mensagem do SAP.
+- log_extracao.csv aberto no Excel nao derruba mais a extracao (grava um log com a hora).
+- Linha de comando em janeiro: o ano padrao agora e o do mes anterior (dezembro do ano passado).
+
+
+5. RELATORIO HTML POR UNIDADE (no lugar do Power BI)
+----------------------------------------------------
+Pagina "Relatorio" do sistema (ou: python gerar_relatorio.py "C:\pasta\saida" --ano 2026).
+Le as planilhas Movs e grava em saida\relatorios um arquivo .html unico, que abre no Edge/Chrome
+sem internet e pode ir por e-mail/Teams. Para cada unidade:
+  - Conciliacao mensal: estoque inicial (ZPP12 do mes anterior) + entradas + saidas = saldo calculado,
+    contra o estoque final (ZPP12 do mes). |diferenca| <= 0,5 t = Conciliado.
+  - Filtros de ano, mes e origem (Klabin B-* x Terceiros I-*/T-*).
+  - Quebra por origem e certificacao do lote, e por grupo de movimento (Recebimento, Consumo,
+    Transf. realizadas/recebidas, Outras TMv - todo movimento do SAP entra).
+  - TODAS as linhas da MB51 (100 por pagina), com busca, filtro de TMv, ordenacao e "Exportar CSV".
+Em Atualizar (Opcoes) fica marcado "gerar tambem o relatorio HTML do ano": cada atualizacao das
+Movs ja deixa o relatorio novo pronto. Referencia de tamanho: ~380 mil linhas = 7 MB.

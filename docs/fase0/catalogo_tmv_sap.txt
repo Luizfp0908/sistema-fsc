@@ -1,0 +1,528 @@
+101	EM entrada mercadorias
+102	EM p/pedido estorno
+103	EM em estoque bloq.
+104	EM em EstBlq.estorno
+105	EM de estoque bloq.
+106	EM EstqBloq.estorno
+107	EM no estq.blq.aval.
+108	EM em EstBlqAvalEst.
+109	EM do estq.blq.aval.
+110	EM EstqBloqAval.est.
+121	EM compensação post.
+122	DM devolução fornec.
+123	DM dev.forn.estorno
+124	EM devol.estoq.bloq.
+125	EM dev.estq.blq.est.
+131	Entrada mercadorias
+132	Entrada mercadorias
+141	EM compens.post.mrc.
+142	EM compens.post.mrc.
+161	EM devolução
+162	EM estorno devolução
+167	EM dev.de EstBlqAval
+168	EM dev.EstBlqAvalSt.
+169	EM dev.em EstBlqAval
+170	EM dev.EstBlqAvalSt.
+201	SM para centro custo
+202	DM para centro custo
+221	SM para projeto
+222	DM para projeto
+231	SM p/ordem cliente
+232	DM p/ordem cliente
+241	SM para imobilizado
+242	DM para imobilizado
+251	SM para vendas
+252	DM para vendas
+261	SM para ordem
+262	DM para ordem
+281	SM para diagr.rede
+282	SM para diagr.rede
+291	SM todas as ClCont
+292	DM todas as ClCont
+301	TR transf.cent->cent
+302	ET transf.cent->cent
+303	TR Retir.dpst.->cent
+304	ET Retir.dpst.->cent
+305	TR armazenar no cent
+306	ET armazenar no cent
+309	TR Retif.mat.p/mat.
+30A	TE retirar depós.Sc
+30B	ETE retirar depós.Sc
+30C	TE armazenar em Sc
+30D	ETE armazenar em Sc
+310	ET Retif.mat.p/mat.
+311	TR transf.no centro
+312	ET transf.no centro
+313	TR retir.dpst.->dpst
+314	ET retir.dpst.->dpst
+315	TR armazenar no dpst
+316	ET armazenar no dpst
+317	Agrup.mat.estrut.
+318	DM agrup.mat.estrut.
+319	Divisão mat.estrut.
+320	DM div.mat.estrut.
+321	TR qualidade->livre
+322	ET qualidade->livre
+323	TR qualidade no cent
+324	ET qualidade no cent
+325	TR bloqueado no cent
+326	ET bloqueado no cent
+331	SM para amostra Q.
+332	DM para amostra Q.
+333	SM para amostra L.
+334	DM para amostra L.
+335	SM -> amostra bloq.
+336	DM -> amostra bloq.
+340	Reavaliação Lotes
+341	TR livre -> não livr
+342	TR não livre-> livre
+343	TR bloqueado->livre
+344	ET bloqueado->livre
+349	TR bloqueado -> qld.
+350	ET bloqueado -> qld.
+351	TR p/estoq.trânsito
+352	ET p/estoq.trânsito
+411	TR depósito->depós.
+412	ET dep.->dep.
+413	TR dep.->ordem cli.
+414	ET dep.->ord.cli.
+415	TR depósito ->proj.
+416	ET dep.->proj.
+417	PTE EeTSdAv.p/CenF
+418	PTE cenF p/EeTSdAv
+419	TE depósito p/depós.
+420	ET dep.->dep.
+421	TE depósito p/depós.
+422	ET dep.->dep.
+423	TE depósito p/depós.
+424	ET dep.->dep.
+425	TE depósito p/depós.
+426	ET dep.->dep.
+427	TE depósito p/depós.
+428	ET dep.->dep.
+429	TE depósito p/depós.
+430	ET dep.->dep.
+441	TP liv.->vasilh.ass.
+442	TP vasilh.ass.->liv.
+451	SM devoluções
+452	SM devoluç.Estorno
+453	TP devoluções->própr
+454	TP próprio->devoluç.
+455	TR transf.devoluções
+456	ET transf.devoluções
+457	TP dev.->próp.ctrl.q
+458	TP próp.ctrl.q.->dev
+459	TP def.-> próp.bloq.
+460	TP próp.bloq.-> dev.
+501	Entrada sem pedido
+502	DM entrada s/pedido
+503	Entrada no CtrQld.
+504	DM entrada no CtrQld
+505	Entrada estq.bloq.
+506	DM entrada bloquead.
+511	Remessa gratuita
+512	DM remessa gratuita
+521	Entrada s/OrdProd
+522	DM entrada s/OrdProd
+523	Entr.qual.s/OrdProd
+524	DM qualid.s/OrdProd
+525	Entr.bloq.sem OrdPr.
+526	DM bloq.s/OrdProd
+531	Entrada co-produto
+532	DM co-produto
+541	SM dpst.->remessa SC
+542	DM estq.SC->depósito
+543	SM Sc MDC
+544	EM Sc MDC
+545	Entrada Sc MDC
+546	SM subproduto Sc
+551	SM sucata
+552	DM sucata
+553	SM sucata Q.
+554	DM sucata Q.
+555	SM sucata bloq.
+556	DM sucata bloq.
+557	SM correção trânsito
+558	SM correção trânsito
+559	SM ajus.EstqBlqAvEM.
+560	Dev.aj.EstqBlqAvEM.
+561	Reg.inic.estq.sist.
+562	DM reg.inic.estoque
+563	RegInicEstq.qualid.
+564	DM RegInicEstq Qual.
+565	RegInicEstq.bloq.
+566	DM RegInicEstq bloq.
+571	Entrada montagem
+572	DM entrada montagem
+573	Entr.montagem qual.
+574	DM entr.montagem q.
+575	Entr.bloq.montagem
+576	DM entr.bloq.montag.
+581	Entr.co-pr.diag.rede
+582	DM co-prod.diag.rede
+601	RM remessa mercador.
+602	DM rem.merc.estorno
+603	TR Retir.dpst.->cent
+604	ET Retir.dpst.->cent
+605	TR armazenar no cent
+606	ET armazenar no cent
+617	Agrp.est.mat.consig.
+618	Vl.agrp.est.mat.con.
+619	Div.estrn.mat.consig
+620	DM DivEstornMatConsg
+621	SM EmbRet emprestado
+622	SM EmbRet devolução
+623	SM saída EmbRet cli.
+624	SM entr.EmbRet clie.
+631	SM consig.emprestado
+632	SM consig.devolução
+633	SM saída consg.clie.
+634	SM entr.consig.clie.
+635	TR consig.emprestado
+636	ET consig.devolução
+637	TE OC: emb.retorn.
+638	ET C: emb.retorn.
+63A	TE emprest.consig.RD
+63B	TE devol.consig.RD
+63C	TE emprest.consig.AR
+63D	TE devol.consig.AR
+641	TR p/estoq.trânsito
+642	ET p/estoq.trânsito
+643	TF to cross company
+644	TR to cross company
+645	TR interempresarial
+646	TD Cross Company
+647	TR p/estoq.trânsito
+648	ET p/estoq.trânsito
+64A	TE cen.cen.estq.Sc
+64B	ETE cen.cen.estq.Sc
+651	RM DevolMerc devol.
+652	DM dev.merc.estorno
+653	FM devoluç.livre ut.
+654	FM devol.liv.ut.est.
+655	FM devoluç.qual.
+656	FM devoluç.qual.est.
+657	FM devoluç.bloq.
+658	FM devoluç.bloq.est.
+661	SM devol.ao fornec.
+662	DM estor.devol.forn.
+671	ET p/estoq.trânsito
+672	TR p/estoq.trânsito
+673	TF to cross company
+674	TR to cross company
+675	ET interempresarial
+676	TR interempresarial
+677	ET p/estoq.trânsito
+678	TR p/estoq.trânsito
+681	TE p/ETI aval.aceito
+682	ETE ETI aval.aceito
+683	TE p/ETI rec.aval.
+684	ETE de ETI rec.aval.
+685	TE de ETI aval.acei.
+686	ETEp/ETI aval.aceito
+687	FM p/EeT aval.acei.
+688	Dev.de EeT AvalAcei.
+68A	TE p/ETI aval.aceito
+68B	ETE de ETI AvalAceit
+68C	TE p/ETI rec.aval.
+68D	ETE de ETI rec.aval.
+68E	TE de ETI AvalAceito
+68F	ETE p/ETI AvalAceito
+68I	TE de ETI AvalAceito
+68J	ETE p/ETI AvalAceito
+691	ETE ETI aval.aceito
+692	TE p/ETI aval.aceito
+693	ETE de ETI rec.aval.
+694	TE p/ETI rec.aval.
+695	ETEp/ETI aval.aceito
+696	TE de ETI aval.acei.
+69A	ETE de ETI AvalAceit
+69B	TE p/ETI aval.aceito
+69C	ETE de ETI rec.aval.
+69D	TE p/ETI rec.aval.
+69E	ETE p/ETI AvalAceito
+69F	TE de ETI AvalAceito
+69I	ETE p/ETI AvalAceito
+69J	TE de ETI AvalAceito
+6A1	TR SM1
+6A2	ET SM1
+6A3	TR IE SM1
+6A4	ET IE SM1
+6A5	TR IE SM1
+6A6	ET IE SM1
+6A7	TR SM1
+6A8	ET SM1
+6AA	ET SM1
+6AB	TR SM1
+6AC	ET IE SM1
+6AD	TR IE SM1
+6AE	ET SM1
+6AF	TR SM1
+6AG	ET IE SM1
+6AH	TR IE SM1
+6B1	TR SM2
+6B2	ET SM2
+6B3	TR IE SM2
+6B4	ET IE SM2
+6B5	TR IE SM2
+6B6	ET IE SM2
+6B7	TR SM2
+6B8	ET SM2
+6BA	ET SM2
+6BB	TR SM2
+6BC	ET IE SM2
+6BD	TR IE SM2
+6K5	TR SM2 Consignação
+6K6	ET SM2 Consignação
+6W5	TR SM1 Consignação
+6W6	ET SM1 Consignação
+701	EM inventário depós.
+702	SM inventário dpst.
+703	EM inventário CtrQld
+704	SM inventário CtrQld
+707	EM inventário bloq.
+708	SM inventário bloq.
+711	SM DifInv depósito
+712	EM DifInv depósito
+713	SM DifInv CntrQld
+714	EM DifInv CntrQld
+715	SM DifInv devolução
+716	EM DifInv devolução
+717	SM DifInv bloq.
+718	EM DifInv bloq.
+721	Val.vnd.ent.s/ef.mrg
+722	Vl.vnd.saíd.s/ef.mrg
+731	Val.vnd.ent.c/ef.mrg
+732	Vl.vnd.saíd.c/ef.mrg
+801	EM c/fat.antec.+imp.
+802	EEM c/fat.ant.+imp
+803	EM fat.an.ICMS/IPI
+804	EEM fat.an.ICMS/IPI
+805	EM ft.ant.EsBlo.imp
+806	EEM FatAnEsBlo.c/imp
+811	EM EntrDir.c/imposto
+812	EEM EntrDir.c/imp
+815	EM EsBloEntrDi.c/im
+816	EEM EsBloEntDi.c/imp
+821	EM EsForn.aval.c/imp
+822	EEM EsFornAval.c/imp
+823	Consignação BR dev.
+824	Estrn.consign.BR dev
+825	EM EsBlEsForAv.c/imp
+826	EEM EsBlEsForAvc/imp
+833	Transf.SM c/impost
+834	ETransf.SM c/impost
+835	Transf.EM c/impost
+836	ETransf.EM c/impost
+837	BR: Retorno com NF
+838	BR: estorn.837
+841	EMEqRT
+842	EEMEqRT
+843	EM EqRT c/impost
+844	EEM EqRT c/impost
+861	GR TFSD/MM
+862	GI TF SD/MM
+863	GI TF SD/MM Return
+864	GR TF SD/MM Return
+888	Entrada sem pedido
+889	DM entrada s/pedido
+891	TE p/ETI aval.aceito
+892	ETE de ETI AvalAceit
+893	TE de ETI AvalAceito
+894	ETE p/ETI AvalAceito
+895	TE p/ETI aval.aceito
+896	ETE de ETI AvalAceit
+897	TE de ETI AvalAceito
+898	ETE p/ETI AvalAceito
+89A	PTE EeTSdAv.p/CenF
+89B	PTE cenF p/EeTSdAv
+89C	Retirada sucat.blq.
+89D	Est.retir.sucat.blq.
+901	SM p/ CC s/ consumo
+902	DM p/ CC s/ consumo
+905	Ajuste de Prod. Flor
+906	Ajuste de Prod. Flor
+907	EM Entr Subcontratac
+908	Estorno EM Subcontr.
+909	TR Retif.Prod.p/Prod
+910	TD Retif.Prod.p/Prod
+911	TR transf.no centro
+912	ET transf.no centro
+913	TR tr.no centro -OCS
+914	SM para teste germin
+915	DM para teste germin
+917	EM Entr Subcontratac
+918	Estorno EM Subcontr.
+919	TR Ret.mat.dispersão
+920	ET Ret.mat.dispersão
+921	RM Transf. PA
+931	TR transf. p/ DP04
+932	ET  transf. p/ DP04
+933	EM p/OP (ZFLO)
+934	DM Entr. p/OP (ZFLO)
+935	TR transf.cent->cent
+936	ET transf.cent->cent
+937	TR transf.cent->cent
+938	ET transf.cent->cent
+941	TR qualid->livre-OCS
+942	ET qualid->livre-OCS
+943	Desbloq. de estoque
+944	Bloqueio de estoque
+945	TR transf.cent->cent
+946	ET transf.cent->cent
+947	TR bloqueado no cent
+948	ET bloqueado no cent
+951	SM DifInv Ref.Bobina
+952	EM DifInv Ref.Bobina
+955	SD Devol.p/Conserto
+956	SD EstDev.p/Conserto
+957	RM DevMercRecConsert
+958	Estorno DevMercCons.
+961	SM p/ ordem s/ cons.
+962	DM p/ordem s/ consum
+963	Ajuste Balança (Fis)
+964	Est.Ajuste Balança
+965	Apto.prod.Biomassa
+966	Estorno prd.Biomassa
+970	Trf.mat.esp/mat.sort
+971	RM Amostra/Teste
+972	DM estorno Amostra G
+973	RM Doação
+974	DM estorno Doação
+975	RM Doação Inst. Ens.
+976	DM estorno Inst. Ens
+977	RM Doação Ent Assist
+978	DM Doação Ent.Assist
+979	RM Doação Cultural
+97E	ET Retif.mat.p/mat.
+980	DM estorno Doação
+981	RM Exp. Rodoviaria
+982	DM estorno Exp. Rod
+983	RM Exp. Marítima
+984	DM estorno Exp. Mar
+985	Transferência 1 pass
+986	DM estorno Transf 1p
+987	Devolução Armazem
+988	Dev. Armazem Estorno
+989	RM Bonificação
+990	DM est Bonificação
+991	SM para ordem
+992	DM para ordem
+995	Inic. Stk Transf KPO
+996	DM Stk Transf KPO
+997	Carga de Inicial
+998	DM Carga Inicial
+X01	TR transf.cent->cent
+X02	ET transf.cent->cent
+X03	TR Estq.Próp->Próp.
+X04	Estorno Próp.->Próp.
+X05	TR depósito->depós.
+X06	ET dep.->dep.
+X11	TR depósito->depós.
+X12	ET dep.->dep.
+Y01	EM Entrada mercador.
+Y02	EM p/ped.estorno sqm
+Y11	Rem. grat. Inv.Lojas
+Y12	DM rem. Grat.Inv.Loj
+Y21	SM Rem Comodato c/NF
+Y22	SM Rem Cmdt c/NF Est
+Y23	EM Ret Comodato c/NF
+Y24	EM Ret Cmdt c/NF Est
+Y31	SM Rem Emprést c/NF
+Y32	SM Rem Empr c/NF Est
+Y33	EM Ret Emprést c/NF
+Y34	EM Ret Empr c/NF Est
+Y41	SM Rem Conserto c/NF
+Y42	SM Rem Cons c/NF Est
+Y43	EM Ret Conserto c/NF
+Y44	EM Ret Cons c/NF Est
+Y45	EM Rt Simb Cons s/NF
+Y46	EM Rt Simb Cons Est
+Y51	EM Entrada mercador.
+Y61	SM Rem Peças c/NF
+Y62	SM Rem Peças cNF Est
+Y63	EM Ret Peças c/NF
+Y64	EM Ret Peças cNF Est
+Y71	EM Entr Vasilh/Embal
+Y72	REM Ent Vasilh/Embal
+Y73	DM Dev Vasilh/Embal
+Y74	RDM Dev Vasilh/Embal
+Y75	EM Entr Demonstração
+Y76	REM Ent Demonstração
+Y77	DM Dev Demonstração
+Y78	RDM Dev Demonstração
+Y79	TR Comb/Muda/Semente
+Y80	ETR Comb/Muda/Sement
+Y81	EM Entr Loc Equip
+Y82	REM Entr Loc Equip
+Y83	DM Dev Loc Equip
+Y84	RDM Dev Loc Equip
+Y85	EM Entrada Comodato
+Y86	REM Entrada Comodato
+Y87	DM Devol Comodato
+Y88	RDM Devol Comodato
+Y91	SM DifInv Ref.Bobina
+Y92	EM DifInv Ref.Bobina
+Y93	EM Venda Entr Futura
+Y94	EEM Vnd Entr Futura
+Y95	SM Venda Entr Futura
+Y96	ESM Vnd Entr Futura
+Z01	TR transf.cent->cent
+Z02	ET transf.cent->cent
+Z05	CPV
+Z06	Estorno CPV
+Z07	SM para ordem
+Z08	DM para ordem
+Z09	Devolução - Porto
+Z10	Estorno - Devolução
+Z11	SM DifInv dep. DUV
+Z12	EM DifInv dep.DUV
+Z13	CPV-TR Madeira em Pé
+Z16	CPV - Devol
+Z17	Estorno  Devol
+Z19	Reg.inic.est.palete
+Z20	ES reg.inic.est. Pal
+Z21	Reclass Aparas CQ-UL
+Z22	Ajuste Peso Aparas
+Z23	Baixa est.palete
+Z24	Est.Baixa est.palete
+Z26	CPV - Retorno
+Z27	Estorno Retorno
+Z33	Retorno de Empréstim
+Z34	Est Ret Empréstimo
+Z41	SM dpst.->remessa SC
+Z42	REM En Vasil/Embal
+Z43	SM Sc MDC
+Z44	REM En RT Const
+Z45	EST Ret de Conserto
+Z51	DM  Est centro custo
+Z52	SM para centro custo
+Z53	Ret Rem Comadato
+Z54	EST Ret Rem Comadato
+Z61	SM para ordem DUV
+Z62	DM para ordem DUV
+Z63	Ret. partes e peças
+Z64	Est Ret Pcs e Partes
+Z71	DM para ordem
+Z72	SM para ordem
+Z73	EM Reg inic.Frete Ap
+Z74	DM Reg inic.frete Ap
+Z75	SM Rem.Frete Apoio
+Z76	DM Rem.frete Apoio
+Z78	Retorno de Empréstim
+Z79	Ent Vasilhame Sacari
+Z80	Entrada de Locação
+Z81	Entrada de Comodato
+Z82	REM Ent Loca Eqto
+Z85	CPV-Bx Prod Acabado
+Z86	Estorno CPV-Bx Acab.
+Z88	Apont.prod.aux.sala
+Z89	Estorno prod.aux.Sal
+Z91	BX leilão/sucata
+Z92	DM leilão para ordem
+Z95	Apontamento Refugo
+Z96	Est - Apont. Refugo
+Z98	Baixa por Sinistro
+Z99	Est-Baixa p/Sinistro
+ZZ1	EM Entrada mercador.
+ZZ2	EM p/pedido estorno

@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+saida/
+entrada_resumo/
+extracoes/
+*.log
+log_extracao*.csv
+~$*

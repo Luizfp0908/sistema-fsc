@@ -1,0 +1,469 @@
+{
+  "_leia": "Cada passo acha o campo pelo NOME que aparece na tela ('rotulo') ou pelo ID técnico ('id'/'botao'). 'campo': de | ate | multipla | opcao. 'PREENCHER' = falta configurar: mande um print da tela de seleção ou rode --descobrir.",
+  "pasta_saida": "C:\\FSC\\extracoes",
+  "estrutura_pastas": "{centro}/{transacao}",
+  "_estrutura_pastas": "Uma pasta por centro e, dentro, uma por transação: C:\\FSC\\extracoes\\KE\\BE01\\MB51, ...\\ZPP12, ...\\ZS69. O log fica em C:\\FSC\\extracoes\\KE.",
+  "trilhas_ativas": [
+    "KE"
+  ],
+  "_trilhas_ativas": "Trilhas que aparecem na tela. Para liberar o KR depois: [\"KE\", \"KR\"]",
+  "formato_data": "%d.%m.%Y",
+  "_formato_data": "Formato de data do seu usuário SAP (Sistema > Dados do usuário). %d.%m.%Y = 31.01.2026",
+  "pausa_segundos": 0.3,
+  "codificacao_txt": "",
+  "conexao": 0,
+  "sessao": 0,
+  "KE": {
+    "centros": [
+      "BE01",
+      "FST1",
+      "GO01",
+      "HZ01",
+      "ITA1",
+      "JD01",
+      "JT01",
+      "MN01",
+      "MU01",
+      "PC01",
+      "PI01",
+      "RD01",
+      "RN01",
+      "SL01",
+      "SZ01"
+    ],
+    "nomes_centros": {
+      "BE01": "Betim",
+      "FST1": "Feira de Santana",
+      "GO01": "Goiana",
+      "HZ01": "Horizonte",
+      "ITA1": "Itajaí",
+      "JD01": "Jundiaí DI",
+      "JT01": "Jundiaí TP",
+      "MN01": "Manaus",
+      "MU01": "Manaus II",
+      "PC01": "Piracicaba II (Figueira)",
+      "PI01": "Piracicaba",
+      "RD01": "Rio Verde",
+      "RN01": "Rio Negro",
+      "SL01": "São Leopoldo",
+      "SZ01": "Suzano"
+    },
+    "transacoes": {
+      "MB51": {
+        "_obs": "Manual 5.1: por centro, B-* separado de I-*/T-*. Exporta em XLSX (Lista > Exportar > Planilha eletrônica). Layout /FSCKE111. Depósito DP02 em GO01 e PI01, DP01 nos demais centros.",
+        "tcode": "MB51",
+        "grupos": {
+          "B": [
+            "B-*"
+          ],
+          "IT": [
+            "I-*",
+            "T-*"
+          ]
+        },
+        "valores": {
+          "layout": "/FSCKE111"
+        },
+        "valores_por_centro": {
+          "deposito": {
+            "GO01": "DP02",
+            "PI01": "DP02",
+            "*": "DP01"
+          }
+        },
+        "valores_por_grupo": {
+          "rotulo": {
+            "B": "Pap",
+            "IT": "Terc"
+          }
+        },
+        "arquivo": "{mm} - Mov {rotulo} {centro} {mesabrev}{aa}.xlsx",
+        "_arquivo": "B-* = '01 - Mov Pap BE01 Jan26.xlsx'; I-*/T-* = '01 - Mov Terc BE01 Jan26.xlsx'",
+        "passos": [
+          {
+            "acao": "multipla",
+            "botao": "wnd[0]/usr/btn%_MATNR_%_APP_%-VALU_PUSH",
+            "valores": "{materiais}",
+            "_campo": "Material"
+          },
+          {
+            "acao": "multipla",
+            "botao": "wnd[0]/usr/btn%_WERKS_%_APP_%-VALU_PUSH",
+            "valores": [
+              "{centro}"
+            ],
+            "_campo": "Centro"
+          },
+          {
+            "acao": "multipla",
+            "botao": "wnd[0]/usr/btn%_LGORT_%_APP_%-VALU_PUSH",
+            "valores": [
+              "{deposito}"
+            ],
+            "_campo": "Depósito"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtBUDAT-LOW",
+            "valor": "{data_ini}",
+            "_campo": "Data de lançamento (de)"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtBUDAT-HIGH",
+            "valor": "{data_fim}",
+            "_campo": "Data de lançamento (até)"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtALV_DEF",
+            "valor": "{layout}",
+            "_campo": "Layout"
+          },
+          {
+            "acao": "executar"
+          },
+          {
+            "acao": "salvar_xlsx",
+            "_obs": "Lista > Exportar > Planilha eletrônica > Excel XLSX (manual 5.1.4)"
+          }
+        ]
+      },
+      "ZPP12": {
+        "_obs": "Tela 'Relatório de Estoques'. 'Tipo de material' é obrigatório: o SAP não deixa abrir nenhuma setinha antes dele, por isso os campos simples vêm primeiro e as seleções múltiplas depois. Posição no último dia do mês; tipos FERT/HALB/HIBE/ROH; exclui DPTR; Analítico; 'não convertido'.",
+        "tcode": "ZPP12",
+        "grupos": {
+          "B": [
+            "B-*"
+          ],
+          "IT": [
+            "I-*",
+            "T-*"
+          ]
+        },
+        "incluir_mes_anterior": true,
+        "valores_por_grupo": {
+          "rotulo": {
+            "B": "Klabin",
+            "IT": "Terc"
+          }
+        },
+        "arquivo": "{mm} - Est Pap {rotulo} {centro} {dd_fim}{mesabrev}{aa}.txt",
+        "_arquivo": "B-* = '01 - Est Pap Klabin BE01 31Jan26.txt'; I-*/T-* = '01 - Est Pap Terc BE01 31Jan26.txt'",
+        "passos": [
+          {
+            "acao": "texto",
+            "rotulo": "Centro",
+            "campo": "de",
+            "valor": "{centro}"
+          },
+          {
+            "acao": "texto",
+            "rotulo": "Tipo de material",
+            "campo": "de",
+            "valor": "FERT",
+            "_obs": "obrigatório: preencher antes de qualquer setinha"
+          },
+          {
+            "acao": "texto",
+            "rotulo": "Data p/ posição de estoque",
+            "campo": "de",
+            "valor": "{data_posicao}"
+          },
+          {
+            "acao": "marcar",
+            "rotulo": "Analítico"
+          },
+          {
+            "acao": "multipla",
+            "rotulo": "Material",
+            "valores": "{materiais}"
+          },
+          {
+            "acao": "multipla",
+            "rotulo": "Tipo de material",
+            "valores": [
+              "FERT",
+              "HALB",
+              "HIBE",
+              "ROH"
+            ]
+          },
+          {
+            "acao": "multipla_excluir",
+            "rotulo": "Depósito",
+            "valores": [
+              "DPTR"
+            ]
+          },
+          {
+            "acao": "executar"
+          },
+          {
+            "acao": "salvar_txt"
+          }
+        ],
+        "_incluir_mes_anterior": "Só quando janeiro estiver marcado: baixa também 31/dez do ano anterior (estoque inicial do ano)."
+      },
+      "ZS69": {
+        "_obs": "Tela 'Relatório de Embarques Realizados'. Campos simples primeiro (o SAP pode exigir obrigatórios antes de abrir uma setinha), depois a seleção múltipla dos grupos. Um arquivo por centro. Org. vendas 1220, data de emissão da NF do mês, grupos ARA/A-N/BET/APA/IXA, Detalhado; 'não convertido'.",
+        "tcode": "ZS69",
+        "arquivo": "{mm} - Faturamento SAP {centro} {mesabrev}{aa}.txt",
+        "_arquivo": "'01 - Faturamento SAP BE01 Jan26.txt'",
+        "passos": [
+          {
+            "acao": "texto",
+            "rotulo": "Organização vendas",
+            "campo": "de",
+            "valor": "1220"
+          },
+          {
+            "acao": "texto",
+            "rotulo": "Centro",
+            "campo": "de",
+            "valor": "{centro}"
+          },
+          {
+            "acao": "texto",
+            "rotulo": "Data de emissão da NF",
+            "campo": "de",
+            "valor": "{data_ini}"
+          },
+          {
+            "acao": "texto",
+            "rotulo": "Data de emissão da NF",
+            "campo": "ate",
+            "valor": "{data_fim}"
+          },
+          {
+            "acao": "texto",
+            "rotulo": "Grupo de Produto",
+            "campo": "de",
+            "valor": "ARA"
+          },
+          {
+            "acao": "marcar",
+            "rotulo": "Detalhado"
+          },
+          {
+            "acao": "multipla",
+            "rotulo": "Grupo de Produto",
+            "valores": [
+              "ARA",
+              "A-N",
+              "BET",
+              "APA",
+              "IXA"
+            ]
+          },
+          {
+            "acao": "executar"
+          },
+          {
+            "acao": "salvar_txt"
+          }
+        ]
+      }
+    },
+    "_centros": "Jundiaí = JT01 (TP) e JD01 (DI) — JU01/JUN2 do manual antigo não existem no SAP. PL01 (Paulínia) foi desativado."
+  },
+  "KR": {
+    "centros": [
+      "GO01",
+      "PI01"
+    ],
+    "arquivo_insumos": "C:\\FSC\\Mov Insumos.xlsx",
+    "_arquivo_insumos": "Planilha 'Mov Insumos' (aba Insumos, coluna Código SAP). Se for uma por centro, use {centro} no caminho.",
+    "aba_insumos": "Insumos",
+    "coluna_codigo": "Código SAP",
+    "transacoes": {
+      "MB51": {
+        "_obs": "Manual KR 5.1: materiais da aba Insumos, centros GO01/PI01. Exporta em XLSX (Lista > Exportar > Planilha eletrônica). Layout /FSCKR111. Depósito DP01.",
+        "tcode": "MB51",
+        "materiais_da_aba_insumos": true,
+        "valores": {
+          "layout": "/FSCKR111"
+        },
+        "valores_por_centro": {
+          "deposito": {
+            "*": "DP01"
+          }
+        },
+        "arquivo": "MB51_KR_{centro}_{ano}{mm}.xlsx",
+        "passos": [
+          {
+            "acao": "multipla",
+            "botao": "wnd[0]/usr/btn%_MATNR_%_APP_%-VALU_PUSH",
+            "valores": "{materiais}",
+            "_campo": "Material"
+          },
+          {
+            "acao": "multipla",
+            "botao": "wnd[0]/usr/btn%_WERKS_%_APP_%-VALU_PUSH",
+            "valores": [
+              "{centro}"
+            ],
+            "_campo": "Centro"
+          },
+          {
+            "acao": "multipla",
+            "botao": "wnd[0]/usr/btn%_LGORT_%_APP_%-VALU_PUSH",
+            "valores": [
+              "{deposito}"
+            ],
+            "_campo": "Depósito"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtBUDAT-LOW",
+            "valor": "{data_ini}"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtBUDAT-HIGH",
+            "valor": "{data_fim}"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtALV_DEF",
+            "valor": "{layout}"
+          },
+          {
+            "acao": "executar"
+          },
+          {
+            "acao": "salvar_xlsx",
+            "_obs": "Lista > Exportar > Planilha eletrônica > Excel XLSX (manual 5.1.4)"
+          }
+        ]
+      },
+      "ZSDR2": {
+        "_obs": "Manual KR 5.2: centro, datas, setores de atividade 11 e 14, variante /DBRANCO; exportar TXT.",
+        "tcode": "ZSDR2",
+        "arquivo": "ZSDR2_{centro}_{ano}{mm}.txt",
+        "passos": [
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtPREENCHER_CENTRO-LOW",
+            "valor": "{centro}",
+            "_campo": "Centro"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtPREENCHER_DATA-LOW",
+            "valor": "{data_ini}",
+            "_campo": "Data inicial"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtPREENCHER_DATA-HIGH",
+            "valor": "{data_fim}",
+            "_campo": "Data final"
+          },
+          {
+            "acao": "multipla",
+            "botao": "wnd[0]/usr/btn%_PREENCHER_SETOR_%_APP_%-VALU_PUSH",
+            "valores": [
+              "11",
+              "14"
+            ],
+            "_campo": "Setor de atividade"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtPREENCHER_VARIANTE",
+            "valor": "/DBRANCO",
+            "_campo": "Variante de exibição"
+          },
+          {
+            "acao": "executar"
+          },
+          {
+            "acao": "salvar_txt"
+          }
+        ]
+      },
+      "MB5B": {
+        "_obs": "Manual KR 5.3: materiais da aba Insumos, centro, datas do mês, 'Só totais – representação hierárquica'. Campos padrão (RM07MLBD), menos a opção Só totais.",
+        "tcode": "MB5B",
+        "materiais_da_aba_insumos": true,
+        "arquivo": "MB5B_{centro}_{ano}{mm}.txt",
+        "passos": [
+          {
+            "acao": "multipla",
+            "botao": "wnd[0]/usr/btn%_MATNR_%_APP_%-VALU_PUSH",
+            "valores": "{materiais}",
+            "_campo": "Nº do material"
+          },
+          {
+            "acao": "multipla",
+            "botao": "wnd[0]/usr/btn%_WERKS_%_APP_%-VALU_PUSH",
+            "valores": [
+              "{centro}"
+            ],
+            "_campo": "Centro"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtDATUM-LOW",
+            "valor": "{data_ini}",
+            "_campo": "Data de lançamento (de)"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtDATUM-HIGH",
+            "valor": "{data_fim}",
+            "_campo": "Data de lançamento (até)"
+          },
+          {
+            "acao": "marcar",
+            "valor": true,
+            "_campo": "confira o texto exato na tela (achado pelo nome)",
+            "rotulo": "Só totais - representação hierárquica"
+          },
+          {
+            "acao": "executar"
+          },
+          {
+            "acao": "salvar_txt"
+          }
+        ]
+      },
+      "ZPP50": {
+        "_obs": "Manual KR 5.4: só centro e data de lançamento; baixar em XLSX.",
+        "tcode": "ZPP50",
+        "arquivo": "ZPP50_{centro}_{ano}{mm}.xlsx",
+        "passos": [
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtPREENCHER_CENTRO-LOW",
+            "valor": "{centro}",
+            "_campo": "Centro"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtPREENCHER_DATA-LOW",
+            "valor": "{data_ini}",
+            "_campo": "Data de lançamento (de)"
+          },
+          {
+            "acao": "texto",
+            "id": "wnd[0]/usr/ctxtPREENCHER_DATA-HIGH",
+            "valor": "{data_fim}",
+            "_campo": "Data de lançamento (até)"
+          },
+          {
+            "acao": "executar"
+          },
+          {
+            "acao": "salvar_xlsx"
+          }
+        ]
+      }
+    },
+    "nomes_centros": {
+      "GO01": "Goiana",
+      "PI01": "Piracicaba"
+    }
+  }
+}
