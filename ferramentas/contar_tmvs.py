@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-contar_tmvs.py - Conta quais TMvs aparecem nas planilhas Movs (aba "Dados Totais").
+contar_tmvs.py - Conta quais TMvs aparecem nas MB51 (planilhas Movs, aba "Dados Totais",
+ou exports diretos da MB51 como "11 - Mov Ke Be01 Nov26.xlsx").
 
 Serve para a homologacao das TMvs (Fase 0): mostra so as TMvs que existem de fato
 nos dados, com quantidade de linhas, peso liquido, centros e meses, e cruza com a
@@ -63,23 +64,38 @@ def mes_num(v):
     return None
 
 
-def ler_movs(caminho, ano, acc, avisos):
+def achar_aba(wb):
+    """Aba 'Dados Totais' (planilha Movs) ou a primeira aba com cabecalho de MB51."""
+    nomes = [ABA] + [n for n in wb.sheetnames if n != ABA]
+    for n in nomes:
+        if n not in wb.sheetnames:
+            continue
+        ws = wb[n]
+        cab = next(ws.iter_rows(max_row=1, values_only=True), None) or ()
+        cab = [str(c).strip() if c is not None else "" for c in cab]
+        if "Tipo de movimento" in cab and "Quantidade" in cab:
+            return ws
+    return None
+
+
+def ler_movs(caminho, ano, acc, avisos, vistos):
     try:
         wb = load_workbook(caminho, read_only=True, data_only=True)
     except Exception as e:  # arquivo aberto, corrompido...
         avisos.append(f"{caminho.name}: nao abriu ({e})")
         return 0
-    if ABA not in wb.sheetnames:
-        avisos.append(f"{caminho.name}: sem aba '{ABA}', ignorado")
+    ws = achar_aba(wb)
+    if ws is None:
+        avisos.append(f"{caminho.name}: nenhuma aba com colunas da MB51, ignorado")
         wb.close()
         return 0
-    ws = wb[ABA]
     linhas = ws.iter_rows(values_only=True)
     cab = [str(c).strip() if c is not None else "" for c in next(linhas, [])]
     def idx(nome):
         return cab.index(nome) if nome in cab else None
     i_ano, i_mes, i_cen = idx("Ano"), idx("Mês"), idx("Centro")
     i_tmv, i_mat, i_qtd, i_dep = idx("Tipo de movimento"), idx("Material"), idx("Quantidade"), idx("Depósito")
+    i_dt, i_doc, i_lote = idx("Data de entrada"), idx("Doc.material"), idx("Lote")
     if i_tmv is None or i_qtd is None:
         avisos.append(f"{caminho.name}: sem colunas 'Tipo de movimento'/'Quantidade', ignorado")
         wb.close()
@@ -89,6 +105,9 @@ def ler_movs(caminho, ano, acc, avisos):
         if r is None or all(c is None for c in r):
             continue
         a = r[i_ano] if i_ano is not None else None
+        data = r[i_dt] if i_dt is not None else None
+        if a in (None, "") and isinstance(data, (dt.date, dt.datetime)):
+            a = data.year
         if ano and a not in (None, "") and int(numero(a)) != ano:
             continue
         t = tmv_txt(r[i_tmv])
@@ -98,7 +117,15 @@ def ler_movs(caminho, ano, acc, avisos):
         mat = str(r[i_mat]).strip() if i_mat is not None and r[i_mat] else ""
         origem = {"B": "Klabin (B-*)", "I": "Terceiros (I-*)", "T": "Terceiros (T-*)"}.get(mat[:1].upper(), "Outros")
         m = mes_num(r[i_mes]) if i_mes is not None else None
+        if not m and isinstance(data, (dt.date, dt.datetime)):
+            m = data.month
         q = numero(r[i_qtd])
+        # a mesma linha pode estar no export da MB51 e na planilha Movs: conta uma vez so
+        if i_doc is not None and r[i_doc]:
+            chave = (cen, t, str(r[i_doc]), mat, str(r[i_lote]) if i_lote is not None else "", round(q, 6))
+            if chave in vistos:
+                continue
+            vistos.add(chave)
         d = acc[t]
         d["linhas"] += 1
         d["peso"] += q
@@ -135,16 +162,17 @@ def ler_homologacao(caminho):
 
 def main():
     ap = argparse.ArgumentParser(description="Conta as TMvs que aparecem nas planilhas Movs.")
-    ap.add_argument("pasta", nargs="?", default=".", help="pasta com as planilhas 'Movs - <centro> Atualizado.xlsx'")
+    ap.add_argument("pasta", nargs="?", default=".", help="pasta com as MB51 (.xlsx) ou as planilhas Movs; subpastas tambem sao lidas")
     ap.add_argument("--ano", type=int, default=dt.date.today().year if dt.date.today().month > 1 else dt.date.today().year - 1)
     ap.add_argument("--homologacao", default=None, help="TMVs_KE_homologacao.xlsx (padrao: procura ao lado do script e na pasta)")
     a = ap.parse_args()
 
     pasta = Path(a.pasta)
     arquivos = sorted(p for p in pasta.rglob("*.xlsx")
-                      if p.name.lower().startswith("movs") and not p.name.startswith("~$"))
+                      if not p.name.startswith("~$")
+                      and not p.name.lower().startswith(("contagem tmvs", "tmvs_ke_homologacao")))
     if not arquivos:
-        print(f"Nenhuma planilha 'Movs ...xlsx' encontrada em {pasta.resolve()}")
+        print(f"Nenhuma planilha .xlsx encontrada em {pasta.resolve()}")
         return 1
     hom_path = a.homologacao
     if not hom_path:
@@ -159,10 +187,10 @@ def main():
     acc = defaultdict(lambda: {"linhas": 0, "peso": 0.0, "entrada": 0.0, "saida": 0.0, "centros": set(),
                                "origens": set(), "meses": set(), "depositos": set(),
                                "por_centro": defaultdict(float)})
-    avisos, total = [], 0
+    avisos, total, vistos = [], 0, set()
     for p in arquivos:
         print(f"Lendo {p.name} ...", flush=True)
-        total += ler_movs(p, a.ano, acc, avisos)
+        total += ler_movs(p, a.ano, acc, avisos, vistos)
 
     wb = Workbook()
     ws = wb.active
@@ -239,6 +267,7 @@ def main():
     for av in avisos:
         print("Aviso:", av)
     print(f"Resultado: {saida.resolve()}")
+    print("Planilhas ignoradas: veja a aba Info." if avisos else "")
     return 0
 
 
