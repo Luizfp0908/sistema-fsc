@@ -34,10 +34,18 @@ PADRAO = {"banco": str(AQUI / "dados" / "fsc.db"), "saida": str(AQUI / "relatori
           "pastas_entrada": [r"C:\FSC\extracoes\KE", str(AQUI / "entrada")]}
 
 
+def _caminho(x: str) -> str:
+    """Caminho relativo no config vale a partir da pasta do sistema (ex.: ..\\..\\Mov)."""
+    c = Path(x)
+    return str(c if c.is_absolute() else (AQUI / c).resolve())
+
+
 def config() -> dict:
     cfg = dict(PADRAO)
     if CONFIG.exists():
         cfg.update({k: v for k, v in json.loads(CONFIG.read_text(encoding="utf-8")).items() if not k.startswith("_")})
+    cfg["banco"], cfg["saida"] = _caminho(cfg["banco"]), _caminho(cfg["saida"])
+    cfg["pastas_entrada"] = [_caminho(x) for x in cfg["pastas_entrada"]]
     return cfg
 
 
