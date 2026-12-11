@@ -7,5 +7,7 @@
   "banco": "C:\\FSC\\fsc.db",
   "saida": "C:\\FSC\\relatorios",
   "pasta_manual": "C:\\FSC\\entrada",
-  "_pasta_manual": "Onde a tela Fechamento do mês grava o export do BI que você solta nela (precisa estar também em pastas_entrada)."
+  "_pasta_manual": "Onde a tela Fechamento do mês grava o export do BI que você solta nela (precisa estar também em pastas_entrada).",
+  "publicar_em": [],
+  "_publicar_em": "Pastas para onde o Resumo (HTML e Excel) é copiado no fim de cada atualização. Use a pasta do SharePoint sincronizada no seu PC (no SharePoint: Sincronizar; ela aparece no Explorer com o nome da empresa). Ex.: C:\\\\Users\\\\voce\\\\Empresa\\\\FSC - Documentos\\\\Resumo"
 }

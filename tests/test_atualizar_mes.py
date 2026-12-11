@@ -100,3 +100,37 @@ def test_parar_pelo_usuario_nao_importa(cenario):
     out = fechamento.atualizar_mes(ANO, 1, cfg=_cfg(ent, tmp), extrator=RoboFalso(ent), p=p,
                                    avisar=lambda *_: None, parar=lambda: True)
     assert out["relatorio"] == "" and out["interrompido"] == "parado pelo usuário"
+
+
+def test_resumo_em_excel_e_publicacao(cenario):
+    import openpyxl
+    _, p, ent, tmp = cenario
+    sp = tmp / "SharePoint FSC"
+    sp.mkdir()
+    cfg = dict(_cfg(ent, tmp), publicar_em=[str(sp), str(tmp / "nao existe")])
+    log = []
+    out = fechamento.atualizar_mes(ANO, 1, sap=False, cfg=cfg, p=p, avisar=log.append)
+    xlsx = tmp / "rel" / f"Resumo FSC KE {ANO}.xlsx"
+    wb = openpyxl.load_workbook(xlsx)
+    assert wb.sheetnames == ["Resumo", "Movs", "Consolidação MP", "Conferências", "Arquivos"]
+    linhas = {(r[0], r[1]): r for r in wb["Resumo"].iter_rows(min_row=5, values_only=True) if r[0]}
+    fat = linhas[("Betim (BE01)", "Faturamento certificado (outros)")]
+    assert fat[3] == pytest.approx(17.5) and fat[4] is None             # jan = 17,5; fev sem dado fica vazio
+    assert sorted(out["publicado"]) == sorted([str(sp / f"Resumo FSC KE {ANO}.html"), str(sp / f"Resumo FSC KE {ANO}.xlsx")])
+    assert (sp / f"Resumo FSC KE {ANO}.xlsx").read_bytes() == xlsx.read_bytes()
+    assert any("pasta de publicação não encontrada" in l for l in log)
+    assert not list(sp.glob("~*"))                                        # nenhum temporário largado
+
+
+def test_gravar_pasta_de_publicacao(tmp_path, monkeypatch):
+    import json
+    cfg = tmp_path / "config_fechamento.json"
+    cfg.write_text(json.dumps({"banco": "x.db", "_leia": "mantém"}), encoding="utf-8")
+    monkeypatch.setattr(fechamento, "CONFIG", cfg)
+    (tmp_path / "sp").mkdir()
+    assert fechamento.gravar_publicar_em([f' "{tmp_path / "sp"}" ', ""]) == [str(tmp_path / "sp")]
+    salvo = json.loads(cfg.read_text(encoding="utf-8"))
+    assert salvo["publicar_em"] == [str(tmp_path / "sp")] and salvo["_leia"] == "mantém"
+    with pytest.raises(ValueError):
+        fechamento.gravar_publicar_em([str(tmp_path / "nao existe")])
+    assert fechamento.gravar_publicar_em([]) == []

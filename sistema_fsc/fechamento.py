@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import shutil
 import sys
 import webbrowser
 from pathlib import Path
@@ -30,7 +31,7 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 
-from fsc import VERSAO, banco, calculo, importar, parametros, relatorio_html, situacao  # noqa: E402
+from fsc import VERSAO, banco, calculo, importar, parametros, relatorio_html, relatorio_xlsx, situacao  # noqa: E402
 
 CONFIG = AQUI / "config_fechamento.json"
 PADRAO = {"banco": str(AQUI / "dados" / "fsc.db"), "saida": str(AQUI / "relatorios"),
@@ -49,6 +50,7 @@ def config() -> dict:
         cfg.update({k: v for k, v in json.loads(CONFIG.read_text(encoding="utf-8")).items() if not k.startswith("_")})
     cfg["banco"], cfg["saida"] = _caminho(cfg["banco"]), _caminho(cfg["saida"])
     cfg["pastas_entrada"] = [_caminho(x) for x in cfg["pastas_entrada"]]
+    cfg["publicar_em"] = [_caminho(x) for x in cfg.get("publicar_em") or [] if str(x).strip()]
     return cfg
 
 
@@ -71,14 +73,64 @@ def cmd_importar(con, p, pastas, avisar=print):
     return rel
 
 
+def gravar_publicar_em(pastas) -> list[str]:
+    """Troca as pastas de publicação em config_fechamento.json (mantém o resto do arquivo)."""
+    cfg = json.loads(CONFIG.read_text(encoding="utf-8")) if CONFIG.exists() else {}
+    limpas = []
+    for x in pastas or []:
+        x = str(x).strip().strip('"')
+        if not x:
+            continue
+        if not Path(_caminho(x)).is_dir():
+            raise ValueError(f"pasta não encontrada: {x}")
+        limpas.append(x)
+    cfg["publicar_em"] = limpas
+    tmp = CONFIG.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(CONFIG)
+    return limpas
+
+
+def publicar(destino: Path, pastas, avisar=print) -> list[str]:
+    """Copia o Resumo (HTML e Excel) para as pastas de config "publicar_em", por exemplo uma biblioteca do
+    SharePoint sincronizada no OneDrive. Grava numa cópia temporária e troca no fim, para quem abrir pelo
+    SharePoint nunca pegar um arquivo pela metade."""
+    feitos = []
+    for pasta in pastas or []:
+        pasta = Path(pasta)
+        if not pasta.exists():
+            avisar(f"AVISO pasta de publicação não encontrada: {pasta} (o OneDrive está sincronizando essa pasta?)")
+            continue
+        for arq in (destino, destino.with_suffix(".xlsx")):
+            if not arq.exists():
+                continue
+            alvo = pasta / arq.name
+            tmp = pasta / ("~" + arq.name)
+            try:
+                shutil.copy2(arq, tmp)
+                tmp.replace(alvo)
+                feitos.append(str(alvo))
+            except PermissionError:
+                tmp.unlink(missing_ok=True)
+                avisar(f"AVISO não consegui substituir {alvo}: alguém está com ele aberto? Rode de novo depois.")
+    for f in feitos:
+        avisar(f"Publicado: {f}")
+    return feitos
+
+
 def cmd_relatorio(con, p, ano, saida, avisar=print) -> Path:
     ex = banco.iniciar_execucao(con, f"relatorio {ano}", ano, p.hash, VERSAO)
     res = calculo.calcular(con, p, ano)
     banco.gravar_excecoes(con, ex, res.excecoes)
     arquivos = [dict(a) for a in banco.arquivos_ativos(con)]
     destino = Path(saida) / f"Resumo FSC KE {ano}.html"
-    relatorio_html.gerar(res, p, arquivos, destino,
-                         {"id": ex, "quando": dt.datetime.now().strftime("%d/%m/%Y %H:%M"), "usuario": banco.usuario()})
+    execucao = {"id": ex, "quando": dt.datetime.now().strftime("%d/%m/%Y %H:%M"), "usuario": banco.usuario()}
+    relatorio_html.gerar(res, p, arquivos, destino, execucao)
+    try:
+        xlsx = relatorio_xlsx.gerar(res, p, arquivos, destino.with_suffix(".xlsx"), execucao)
+        avisar(f"Excel: {xlsx}")
+    except PermissionError:
+        avisar(f"AVISO não consegui gravar {destino.with_suffix('.xlsx').name}: está aberto no Excel? Feche e rode de novo.")
     n = {g: sum(1 for e in res.excecoes if e["gravidade"] == g) for g in ("EXCEÇÃO", "ATENÇÃO", "INFO")}
     banco.fechar_execucao(con, ex, f"{n['EXCEÇÃO']} exceção(ões), {n['ATENÇÃO']} atenção, {n['INFO']} info")
     avisar(f"Relatório: {destino}")
@@ -98,7 +150,7 @@ def atualizar_mes(ano: int, mes: int, sap: bool = True, refazer: bool = False, s
         1. robô SAP baixa MB51, ZPP12 e ZS69 do mês para todos os centros KE (pula o que já foi baixado,
            a não ser com refazer=True). O export do BI continua manual: basta pôr o arquivo na pasta de entrada.
         2. importa no banco tudo o que está nas pastas de entrada (o que já foi importado é ignorado).
-        3. recalcula o ano e gera o Resumo HTML.
+        3. recalcula o ano, gera o Resumo (HTML e Excel) e copia para as pastas de "publicar_em" (SharePoint).
     Se o robô parar (sessão do SAP caiu, erros seguidos), a importação e o relatório rodam com o que já chegou,
     e o motivo volta em 'interrompido'."""
     cfg = cfg or config()
@@ -143,6 +195,7 @@ def atualizar_mes(ano: int, mes: int, sap: bool = True, refazer: bool = False, s
         avisar(f"=== 3/3 Resumo HTML {ano} ===")
         destino = cmd_relatorio(con, p, ano, cfg["saida"], avisar)
         out["relatorio"] = str(destino)
+        out["publicado"] = publicar(destino, cfg.get("publicar_em"), avisar)
         r = con.execute("SELECT resultado FROM execucoes ORDER BY id DESC LIMIT 1").fetchone()
         out["conferencias"] = r[0] if r else ""
         out["situacao"] = situacao.situacao_mes(con, p, ano, mes)
@@ -186,6 +239,7 @@ def main(argv=None) -> int:
             cmd_importar(con, p, a.pastas or cfg["pastas_entrada"])
         if a.comando in ("tudo", "relatorio"):
             destino = cmd_relatorio(con, p, a.ano, cfg["saida"])
+            publicar(destino, cfg.get("publicar_em"))
             if a.abrir:
                 webbrowser.open(destino.resolve().as_uri())
     finally:

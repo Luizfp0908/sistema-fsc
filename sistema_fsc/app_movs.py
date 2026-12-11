@@ -411,6 +411,7 @@ def fech_info(d):
     return {"ano": ano, "mes": mes, "ano_padrao": hoje.year if hoje.month > 1 else hoje.year - 1,
             "mes_padrao": hoje.month - 1 or 12, "anos": list(range(hoje.year - 3, hoje.year + 2)),
             "pastas": cfg["pastas_entrada"], "pasta_manual": cfg["pasta_manual"], "banco": cfg["banco"],
+            "publicar_em": cfg.get("publicar_em") or [],
             "saida": cfg["saida"], "sap_ok": ex is not None, "sap_erro": ERRO_EXTRATOR,
             "relatorio": str(rel) if rel.exists() else "",
             "relatorio_quando": dt.datetime.fromtimestamp(rel.stat().st_mtime).strftime("%d/%m/%Y %H:%M") if rel.exists() else "",
@@ -649,13 +650,22 @@ class Handler(BaseHTTPRequestHandler):
                     return self._resp({"ok": True})
                 if u.path == "/fech/tw":
                     return self._resp(fech_gravar_tw(d))
+                if u.path == "/fech/publicar":
+                    with FECH_TRAVA:
+                        if FECH["rodando"]:
+                            return self._erro("espere o fechamento terminar", 409)
+                    pastas = [x for x in re.split(r"[;\n]", str(d.get("pastas") or "")) if x.strip()]
+                    return self._resp({"ok": True, "publicar_em": fech.gravar_publicar_em(pastas)})
                 if u.path == "/fech/abrir":
                     cfg = fech_cfg()
-                    alvo = {"relatorio": Path(cfg["saida"]) / f"Resumo FSC KE {fech_ano_mes(d)[0]}.html",
-                            "saida": Path(cfg["saida"]), "entrada": Path(cfg["pasta_manual"])}.get(d.get("alvo"))
+                    rel = Path(cfg["saida"]) / f"Resumo FSC KE {fech_ano_mes(d)[0]}.html"
+                    alvo = {"relatorio": rel, "excel": rel.with_suffix(".xlsx"), "saida": Path(cfg["saida"]),
+                            "entrada": Path(cfg["pasta_manual"]),
+                            "publicado": Path(cfg["publicar_em"][0]) if cfg.get("publicar_em") else None}.get(d.get("alvo"))
                     if alvo is None:
-                        return self._erro("alvo desconhecido")
-                    if alvo.suffix == "":
+                        return self._erro("nenhuma pasta do SharePoint salva" if d.get("alvo") == "publicado"
+                                          else "alvo desconhecido")
+                    if alvo.suffix == "" and d.get("alvo") != "publicado":
                         alvo.mkdir(parents=True, exist_ok=True)
                     if not alvo.exists():
                         return self._erro("ainda não existe: " + str(alvo), 404)
@@ -999,6 +1009,16 @@ PAGINA = r'''<!doctype html>
         <input type="file" id="fBiArq" accept=".xlsx,.xls,.txt" multiple hidden>
         <div class="meta" id="fBiMsg" style="margin:8px 0 0"></div>
       </div>
+      <div class="cartao">
+        <h3 class="tit-sel"><span class="n">4</span>Publicar no SharePoint</h3>
+        <div class="meta" style="margin-bottom:8px">No fim de cada atualização, o Resumo (HTML e Excel) é copiado para esta pasta. Use a pasta do SharePoint sincronizada no seu PC (no SharePoint, botão <b>Sincronizar</b>; ela aparece no Explorador de Arquivos). O Excel abre direto no navegador; o HTML o SharePoint baixa.</div>
+        <div class="linha-bts" style="margin-top:0">
+          <input id="fPublicar" class="campo" style="flex:1;min-width:280px;padding:8px 10px;border:1px solid var(--borda);border-radius:9px;font:inherit" placeholder="ex.: C:\Users\voce\Empresa\FSC - Documentos\Resumo (vazio = não publicar)" spellcheck="false">
+          <button class="mini" id="fSalvarPub">Salvar pasta</button>
+          <button class="mini" id="fAbrirPub">Abrir pasta</button>
+        </div>
+        <div class="meta" id="fPubMsg" style="margin:8px 0 0"></div>
+      </div>
       <div class="cartao rodape-sap">
         <div class="qtd" id="fQtd"></div>
         <div class="opts">
@@ -1014,6 +1034,7 @@ PAGINA = r'''<!doctype html>
         <div id="fResultado"></div>
         <div class="linha-bts">
           <button class="mini cheio" id="fAbrirRel" hidden>Abrir Resumo HTML</button>
+          <button class="mini" id="fAbrirXlsx" hidden>Abrir Excel</button>
           <button class="mini" id="fAbrirSaida">Abrir pasta dos relatórios</button>
           <button class="mini" id="fAbrirEntrada">Abrir pasta de entrada</button>
         </div>
@@ -1532,6 +1553,8 @@ async function fCarregar() {
     (I.relatorio ? ` · último gerado em ${esc(I.relatorio_quando)}` : "") +
     (I.sap_ok ? "" : ' · <span class="falha">robô do SAP indisponível: ' + esc(I.sap_erro) + '</span>');
   $("#fBiPasta").textContent = "Vai para " + I.pasta_manual;
+  if (document.activeElement !== $("#fPublicar")) $("#fPublicar").value = (I.publicar_em || []).join("; ");
+  $("#fPubMsg").textContent = (I.publicar_em || []).length ? "Publicando em: " + I.publicar_em.join(" · ") : "Sem pasta: o Resumo fica só em " + I.saida + ".";
   fDesenhar();
   fAcompanhar();
 }
@@ -1601,11 +1624,12 @@ function fAcompanhar() {
       const R = s.res, e = R.extracao || {};
       if (R.interrompido) h += `<div class="erros-sap"><div><b>O robô parou</b> — ${esc(R.interrompido)}. O Resumo foi gerado com o que já tinha chegado; clique em Atualizar mês de novo para continuar.</div></div>`;
       if (s.sap) h += `<div class="contagem"><span class="c-ok">✓ ${e["OK"] || 0} ${R.simulado ? "simulados (nada gravado)" : "baixados"}</span><span>${e["JÁ EXISTIA"] || 0} já existiam</span><span class="c-sd">${e["SEM DADOS"] || 0} sem dados</span><span class="c-er">${e["ERRO"] || 0} erros</span></div>`;
-      if (R.relatorio) h += `<div class="ok-titulo" style="justify-content:flex-start;margin:12px 0 4px">✓ Resumo gerado</div><div class="meta">${esc(R.conferencias || "")}. Veja a aba Conferências do HTML.</div>`;
+      if (R.relatorio) h += `<div class="ok-titulo" style="justify-content:flex-start;margin:12px 0 4px">✓ Resumo gerado (HTML e Excel)</div><div class="meta">${esc(R.conferencias || "")}. Veja a aba Conferências.` +
+        ((R.publicado || []).length ? " Copiado para a pasta do SharePoint." : "") + `</div>`;
     }
     if (!s.rodando && s.erro) h += `<div class="erros-sap"><div><b>Erro</b> — ${esc(s.erro)}</div></div>`;
     $("#fResultado").innerHTML = h;
-    $("#fAbrirRel").hidden = !(s.res && s.res.relatorio);
+    $("#fAbrirRel").hidden = $("#fAbrirXlsx").hidden = !(s.res && s.res.relatorio);
     const lg = $("#fLog"); lg.textContent = s.log.join("\n"); lg.scrollTop = lg.scrollHeight;
     if (!s.rodando) { clearInterval(FX.timer); if (estava) fCarregar(); }
   };
@@ -1652,8 +1676,12 @@ $("#p-fech").addEventListener("click", async e => {
   else if (b.id === "fAtualizar") fAtualizar(true);
   else if (b.id === "fRecalcular") fAtualizar(false);
   else if (b.id === "fSalvarTw") fSalvarTw();
-  else if (b.id === "fAbrirRel" || b.id === "fAbrirSaida" || b.id === "fAbrirEntrada") {
-    const alvo = {fAbrirRel: "relatorio", fAbrirSaida: "saida", fAbrirEntrada: "entrada"}[b.id];
+  else if (b.id === "fSalvarPub") {
+    try { await post("/fech/publicar", {pastas: $("#fPublicar").value}); await fCarregar(); }
+    catch (err) { $("#fPubMsg").innerHTML = '<span class="falha">' + esc(err.message) + '</span>'; }
+  }
+  else if (["fAbrirRel", "fAbrirXlsx", "fAbrirSaida", "fAbrirEntrada", "fAbrirPub"].includes(b.id)) {
+    const alvo = {fAbrirRel: "relatorio", fAbrirXlsx: "excel", fAbrirSaida: "saida", fAbrirEntrada: "entrada", fAbrirPub: "publicado"}[b.id];
     try { await post("/fech/abrir", {alvo, ano: FX.ano, mes: FX.mes}); } catch (err) { alert("Não consegui abrir: " + err.message); }
   }
 });

@@ -82,6 +82,9 @@ JEITO RAPIDO (tela "Fechamento do mes", a primeira do menu):
    baixado), importa tudo no banco C:\FSC\fsc.db e gera C:\FSC\relatorios\Resumo FSC KE <ano>.html.
    No fim, "Abrir Resumo HTML". A tabela "O que ja chegou" mostra o que ainda falta por unidade.
    - Se o SAP cair, o robo para, o Resumo sai com o que chegou; clique "Atualizar mes" de novo depois.
+   - O Resumo sai em HTML e em Excel (mesmas abas). No quadro 4 "Publicar no SharePoint", informe a pasta
+     do SharePoint sincronizada no PC (no SharePoint: botao Sincronizar). A cada atualizacao os dois
+     arquivos sao copiados para la. O Excel abre no navegador pelo SharePoint; o HTML o SharePoint baixa.
    - "So recalcular": nao usa o SAP; so importa o que esta nas pastas e gera o Resumo (use depois de
      soltar o BI ou mudar o Total Waste).
    Linha de comando: python fechamento.py mes --ano 2026 --mes 11   (ou --sem-sap)
