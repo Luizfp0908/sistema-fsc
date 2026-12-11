@@ -105,3 +105,47 @@ def test_simulacao_continua_funcionando(tmp_path):
     linhas = []
     res = ex.extrair(config(tmp_path), "KE", 2026, 1, 1, simular=True, avisar=linhas.append)
     assert [r["status"] for r in res] == ["OK"] * 10
+
+
+def test_tela_mostra_o_item_que_esta_rodando_antes_de_terminar(monkeypatch, tmp_path):
+    _, linhas = rodar(monkeypatch, tmp_path, SessaoFalsa())
+    inicio = [l for l in linhas if "→" in l and l.startswith("[")]
+    assert len(inicio) == 10 and inicio[0].startswith("[1/10] ZPP12 BE01 B 01/2026 →")
+    assert linhas.index(inicio[0]) < linhas.index("[1/10] ZPP12 BE01 B 01/2026: OK")
+
+
+class RoboParado:
+    passo_atual = "passo 7/8 executar (F8, esperando o SAP montar a lista)"
+    passo_desde = 0.0                      # parado desde sempre
+
+
+def test_vigia_avisa_onde_travou_e_quais_janelas_estao_abertas(monkeypatch):
+    import time
+    monkeypatch.setattr(ex, "janelas_windows_abertas", lambda: ["Segurança do SAP GUI"])
+    avisos = []
+    v = ex.VigiaTravamento(RoboParado(), avisos.append, limite=0, intervalo=0.01)
+    v.item = "MB51 GO01 B 11/2026"
+    v.start()
+    time.sleep(0.15)
+    v.parar()
+    v.join(1)
+    assert len(avisos) == 1                                   # avisa uma vez por passo (de novo só após 5 min)
+    assert "MB51 GO01" in avisos[0] and "F8" in avisos[0] and "Segurança do SAP GUI" in avisos[0]
+
+
+def test_vigia_fica_quieto_quando_o_passo_anda(monkeypatch):
+    import time
+
+    class RoboAndando:
+        passo_atual = "passo 1/8 texto"
+
+        @property
+        def passo_desde(self):
+            return time.time()
+    avisos = []
+    v = ex.VigiaTravamento(RoboAndando(), avisos.append, limite=60, intervalo=0.01)
+    v.start()
+    time.sleep(0.08)
+    v.parar()
+    v.join(1)
+    assert avisos == []

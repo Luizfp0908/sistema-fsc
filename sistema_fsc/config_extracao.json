@@ -16,7 +16,7 @@
   "KE": {
     "centros": [
       "BE01",
-      "FST1",
+      "FS01",
       "GO01",
       "HZ01",
       "ITA1",
@@ -33,7 +33,7 @@
     ],
     "nomes_centros": {
       "BE01": "Betim",
-      "FST1": "Feira de Santana",
+      "FS01": "Feira de Santana",
       "GO01": "Goiana",
       "HZ01": "Horizonte",
       "ITA1": "Itajaí",
@@ -273,7 +273,7 @@
         ]
       }
     },
-    "_centros": "Jundiaí = JT01 (TP) e JD01 (DI) — JU01/JUN2 do manual antigo não existem no SAP. PL01 (Paulínia) foi desativado."
+    "_centros": "Feira de Santana = FS01 (código do SAP, Luiz 11/12). Jundiaí = JT01 (TP) e JD01 (DI) — JU01/JUN2 do manual antigo não existem no SAP. PL01 (Paulínia) foi desativado."
   },
   "KR": {
     "centros": [

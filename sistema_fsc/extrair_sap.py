@@ -332,11 +332,46 @@ class VigiaJanelas(threading.Thread):
         return self._clicar(hwnd, ("salvar", "save", "gravar"))
 
 
+class VigiaTravamento(threading.Thread):
+    """Quando um passo do robô passa de `limite` segundos sem andar, escreve no registro em qual passo ele
+    está e quais janelinhas do Windows estão abertas (uma janela dessas — aviso de segurança, 'Salvar como',
+    pergunta do Excel — trava o SAP GUI Scripting sem dar erro). Repete a cada 5 minutos enquanto não andar."""
+
+    def __init__(self, robo, avisar, limite: float = 90, intervalo: float = 5):
+        super().__init__(daemon=True)
+        self.robo, self.avisar, self.limite, self.intervalo = robo, avisar, limite, intervalo
+        self.item = ""
+        self._fim = threading.Event()
+
+    def parar(self):
+        self._fim.set()
+
+    def run(self):
+        avisado = (None, 0.0)
+        while not self._fim.wait(self.intervalo):
+            passo, desde = self.robo.passo_atual, self.robo.passo_desde
+            parado = time.time() - desde
+            if not passo or parado < self.limite:
+                continue
+            chave = (passo, desde)
+            if avisado[0] == chave and time.time() - avisado[1] < 300:
+                continue
+            avisado = (chave, time.time())
+            janelas = janelas_windows_abertas()
+            self.avisar(f"AVISO {self.item}: parado há {int(parado)} s em '{passo}'."
+                        + (f" Janela(s) do Windows aberta(s): {', '.join(janelas)} — feche ou responda e o robô segue."
+                           if janelas else " Nenhuma janelinha do Windows aberta; olhe a tela do SAP."))
+
+
 class Robo:
     def __init__(self, sessao, cfg: dict, simular: bool = False):
         self.s, self.cfg, self.simular = sessao, cfg, simular
         self.notas: list[str] = []
         self.pausa = float(cfg.get("pausa_segundos", 0.3))
+        self.passo_atual, self.passo_desde = "", time.time()     # o vigia de travamento lê isso
+
+    def marcar_passo(self, texto: str):
+        self.passo_atual, self.passo_desde = texto, time.time()
 
     # --- utilidades -------------------------------------------------------------------------
     def esperar(self, limite=1800):
@@ -838,6 +873,7 @@ class Robo:
         o aviso de segurança 'Permitir' do SAP GUI ficou aberto esperando clique."""
         if self.simular:
             return
+        self.marcar_passo(f"esperando o arquivo {caminho.name} aparecer na pasta")
         t0 = time.time()
         while time.time() - t0 < limite:
             if caminho.exists() and caminho.stat().st_size > 0:
@@ -1001,6 +1037,7 @@ class Robo:
             import win32com.client
         except ImportError:
             return
+        self.marcar_passo(f"fechando {nome} no Excel")
         for _ in range(20):                                  # até ~10 s esperando o Excel abrir
             try:
                 xl = win32com.client.GetObject(Class="Excel.Application")
@@ -1018,6 +1055,10 @@ class Robo:
     def rodar_passos(self, passos: list[dict], ctx: dict, caminho: Path) -> str:
         for i, p in enumerate(passos, 1):
             acao = p["acao"]
+            alvo_txt = p.get("rotulo") or p.get("id") or p.get("botao") or ""
+            self.marcar_passo(f"passo {i}/{len(passos)} {acao}{(' ' + str(alvo_txt)) if alvo_txt else ''}"
+                              + (" (F8, esperando o SAP montar a lista)" if acao == "executar" else
+                                 " (exportando o arquivo)" if acao.startswith("salvar") else ""))
             # A tela muda depois de cada passo (o "Analítico" mostra/esconde campos, a seleção múltipla
             # redesenha a linha): o mapa de rótulos guardado do passo anterior pode estar velho.
             self._mapa = None
@@ -1234,6 +1275,7 @@ def extrair(cfg: dict, trilha: str, ano: int, de: int, ate: int, transacoes=None
     pasta_erros = pasta / "erros"
     seguidos, interrompido = 0, ""
     avisar(f"{len(plano)} extração(ões) planejada(s) → {pasta}")
+    vigia_trava = None if simular else VigiaTravamento(robo, avisar, float(cfg.get("aviso_travado_segundos", 90)))
 
     def rodar_item(item, caminho):
         if item["insumos_kr"]:
@@ -1248,6 +1290,8 @@ def extrair(cfg: dict, trilha: str, ano: int, de: int, ate: int, transacoes=None
         st = robo.rodar_passos(item["passos"], item["ctx"], caminho)
         return st, "; ".join(robo.notas)
 
+    if vigia_trava:
+        vigia_trava.start()
     with f_log as f:
         w = csv.writer(f, delimiter=";")
         if novo:
@@ -1263,8 +1307,10 @@ def extrair(cfg: dict, trilha: str, ano: int, de: int, ate: int, transacoes=None
                 status, msg, seg = "JÁ EXISTIA", "use --refazer para baixar de novo", 0
             else:
                 t0 = time.time()
-                if simular:
-                    avisar(f"{rotulo} → {caminho.name}")
+                avisar(f"{rotulo} → {caminho.name}")         # a tela mostra o item que está rodando agora
+                if vigia_trava:
+                    vigia_trava.item = rotulo.split("] ", 1)[-1]
+                robo.marcar_passo("abrindo a transação " + item["tcode"])
                 refeito = False
                 while True:
                     try:
@@ -1322,6 +1368,8 @@ def extrair(cfg: dict, trilha: str, ano: int, de: int, ate: int, transacoes=None
                             "PARADO", "", f"{interrompido} ({faltam} item(ns) não rodados)", 0])
                 f.flush()
                 break
+    if vigia_trava:
+        vigia_trava.parar()
     ok = sum(r["status"] == "OK" for r in resultados)
     erros = [r for r in resultados if r["status"] == "ERRO"]
     sem = sum(r["status"] == "SEM DADOS" for r in resultados)

@@ -282,6 +282,8 @@ def sap_iniciar(p):
                         SAP["cont"][st] = SAP["cont"].get(st, 0) + 1
                         if st == "ERRO":
                             SAP["erros"].append({"item": rot, "msg": msg or ""})
+                elif l.startswith("AVISO") and "parado há" in l:   # vigia de travamento: mostra onde parou
+                    SAP["atual"] = l[len("AVISO"):].strip()
                 elif l.startswith("PARADO:"):          # o robô parou sozinho (sessão do SAP caiu, erros seguidos)
                     SAP["interrompido"] = l[len("PARADO:"):].strip()
                     SAP["erros"].append({"item": "Extração interrompida", "msg": SAP["interrompido"]})
@@ -443,6 +445,8 @@ def fech_iniciar(d):
                     FECH["etapa"] = l.strip("= ").strip()
                 elif RE_ITEM.match(l.strip()):
                     FECH["etapa"] = "Extração SAP · " + l.strip()
+                elif l.startswith("AVISO") and "parado há" in l:
+                    FECH["etapa"] = "Extração SAP · " + l[len("AVISO"):].strip()
                 FECH["log"].append(l)
             FECH["log"] = FECH["log"][-800:]
 
