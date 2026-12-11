@@ -41,10 +41,67 @@ class ErroPasso(Exception):
     pass
 
 
+class ErroSessao(ErroPasso):
+    """A sessão do SAP parou de responder (fechou, caiu ou ficou presa numa janela do Windows)."""
+
+
+# Códigos do COM para "o SAP GUI está ocupado, tente de novo" (não é erro de verdade: é só esperar)
+_HR_OCUPADO = {-2147418111, -2147417846}      # RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER
+
+
+def _hresult(e: BaseException):
+    args = getattr(e, "args", ())
+    return args[0] if args and isinstance(args[0], int) else None
+
+
+def sap_ocupado(e: BaseException) -> bool:
+    """O erro do COM só quer dizer que o SAP GUI está ocupado (desenhando uma lista grande, por exemplo)."""
+    return _hresult(e) in _HR_OCUPADO
+
+
+def texto_do_erro(e: BaseException) -> str:
+    """Mensagem legível de um erro do COM (pywintypes.com_error) ou de qualquer exceção.
+    O com_error vem como (hresult, texto, excepinfo, argerr); a descrição útil fica em excepinfo[2]."""
+    args = getattr(e, "args", ())
+    hr = _hresult(e)
+    if hr is not None and len(args) >= 2:
+        desc = ""
+        info = args[2] if len(args) >= 3 else None
+        if isinstance(info, tuple) and len(info) >= 3 and info[2]:
+            desc = str(info[2]).strip()
+        return f"{desc or args[1]} [COM {hr & 0xFFFFFFFF:#010x}]"
+    return str(e) or type(e).__name__
+
+
+def janelas_windows_abertas() -> list[str]:
+    """Títulos das janelinhas do Windows (diálogos) visíveis agora, ex.: 'Segurança do SAP GUI'.
+    Uma janela dessas aberta trava o scripting do SAP: tudo passa a falhar até alguém fechar."""
+    try:
+        import win32gui
+    except ImportError:
+        return []
+    out: list[str] = []
+
+    def cb(h, acc):
+        try:
+            if win32gui.IsWindowVisible(h) and win32gui.GetClassName(h) == "#32770":
+                t = win32gui.GetWindowText(h).strip()
+                if t and t not in acc:
+                    acc.append(t)
+        except Exception:
+            pass
+        return True
+    try:
+        win32gui.EnumWindows(cb, out)
+    except Exception:
+        return []
+    return out
+
+
 # ==============================================================================================
 # Conexão com o SAP GUI
 # ==============================================================================================
-def conectar_sap(indice_conexao: int = 0, indice_sessao: int = 0):
+def _motor_sap():
     try:
         import win32com.client  # pywin32
     except ImportError:
@@ -61,12 +118,56 @@ def conectar_sap(indice_conexao: int = 0, indice_sessao: int = 0):
     app = sapgui.GetScriptingEngine
     if app is None:
         raise SystemExit("O SAP GUI Scripting está desligado. Veja o LEIA-ME (como habilitar o scripting).")
+    return app
+
+
+def conectar_sap(indice_conexao: int = 0, indice_sessao: int = 0):
+    app = _motor_sap()
     if app.Children.Count == 0:
         raise SystemExit("Nenhuma conexão aberta no SAP Logon. Entre no PROD e rode de novo.")
     con = app.Children(indice_conexao)
     if con.Children.Count == 0:
         raise SystemExit("A conexão não tem sessão aberta. Entre no PROD e rode de novo.")
     return con.Children(indice_sessao)
+
+
+def sessao_responde(sessao) -> bool:
+    """A sessão existe e responde (não fechou, não caiu, não está presa numa janela do Windows)."""
+    try:
+        _ = sessao.Info.Transaction
+        return sessao.findById("wnd[0]", False) is not None
+    except Exception:
+        return False
+
+
+def reconectar_sap(cfg: dict):
+    """Depois que a sessão caiu: pega de novo a sessão do config; se ela não existir mais, a primeira
+    sessão que responder no SAP Logon. Devolve (sessão, "") ou (None, motivo)."""
+    try:
+        app = _motor_sap()
+    except SystemExit as e:
+        return None, str(e)
+    except Exception as e:                                   # noqa: BLE001
+        return None, texto_do_erro(e)
+    candidatas = []
+    try:
+        ic, iss = int(cfg.get("conexao", 0)), int(cfg.get("sessao", 0))
+        try:
+            candidatas.append(app.Children(ic).Children(iss))
+        except Exception:
+            pass
+        for i in range(app.Children.Count):
+            con = app.Children(i)
+            for j in range(con.Children.Count):
+                candidatas.append(con.Children(j))
+    except Exception as e:                                   # noqa: BLE001
+        return None, f"o SAP Logon não respondeu ({texto_do_erro(e)})"
+    for s in candidatas:
+        if sessao_responde(s):
+            return s, ""
+    if not candidatas:
+        return None, "não há nenhuma sessão aberta no SAP Logon (a janela do SAP foi fechada ou o login caiu)"
+    return None, "as sessões abertas no SAP Logon não respondem"
 
 
 # ==============================================================================================
@@ -242,11 +343,50 @@ class Robo:
         if self.simular:
             return
         t0 = time.time()
-        while getattr(self.s, "Busy", False):
+        while True:
+            try:
+                ocupado = bool(self.s.Busy)
+            except Exception as e:                            # noqa: BLE001
+                if not sap_ocupado(e):                        # sessão fechou/caiu: não adianta esperar
+                    raise ErroSessao(f"a sessão do SAP não responde ({texto_do_erro(e)})")
+                ocupado = True                                # SAP GUI ocupado desenhando a lista: espera
+            if not ocupado:
+                break
             if time.time() - t0 > limite:
                 raise ErroPasso("O SAP ficou ocupado por tempo demais.")
             time.sleep(0.2)
         time.sleep(self.pausa)
+
+    def sessao_viva(self) -> bool:
+        return True if self.simular else sessao_responde(self.s)
+
+    def aguardar_sessao(self, limite: float) -> bool:
+        """Espera a sessão voltar a responder (lista grande ainda sendo desenhada) por até `limite` s."""
+        t0 = time.time()
+        while True:
+            if self.sessao_viva():
+                return True
+            if time.time() - t0 >= limite:
+                return False
+            time.sleep(2)
+
+    def foto(self, caminho: Path) -> Path | None:
+        """Print da janela do SAP (wnd[0].HardCopy) para entender um erro depois. Nunca levanta erro."""
+        if self.simular:
+            return None
+        try:
+            caminho.parent.mkdir(parents=True, exist_ok=True)
+            janela = self.s.findById("wnd[0]")
+        except Exception:
+            return None
+        for args in ((str(caminho), "PNG"), (str(caminho), 2), (str(caminho.with_suffix(".bmp")),)):
+            try:
+                janela.HardCopy(*args)
+            except Exception:
+                continue
+            if Path(args[0]).exists():
+                return Path(args[0])
+        return None
 
     def achar(self, id_, obrigatorio=True):
         if PENDENTE in id_:
@@ -477,11 +617,14 @@ class Robo:
         try:
             self.s.StartTransaction(tcode)                    # jeito mais seguro
             self.esperar()
-        except Exception:
+        except Exception as e1:                               # noqa: BLE001
             try:
                 self.okcode(f"/n{tcode}")                     # plano B: campo de comando
-            except Exception as e:
-                raise ErroPasso(f"Não consegui abrir a {tcode} ({e}). Onde o SAP está: {self.onde_estou()}")
+            except Exception as e2:                           # noqa: BLE001
+                detalhe = f"StartTransaction: {texto_do_erro(e1)} · campo de comando: {texto_do_erro(e2)}"
+                if not self.sessao_viva():
+                    raise ErroSessao(f"Não consegui abrir a {tcode}: a sessão do SAP não responde ({detalhe})")
+                raise ErroPasso(f"Não consegui abrir a {tcode} ({detalhe}). Onde o SAP está: {self.onde_estou()}")
         tipo, msg = self.barra()
         if tipo in ("E", "A"):
             raise ErroPasso(f"O SAP não abriu a {tcode}: {msg}")
@@ -915,9 +1058,10 @@ class Robo:
                 else:
                     raise ErroPasso(f"Ação desconhecida no config: {acao}")
             except ErroPasso as e:
-                raise ErroPasso(f"passo {i} ({acao}): {e}")
+                raise type(e)(f"passo {i} ({acao}): {e}")
             except Exception as e:  # erro do COM
-                raise ErroPasso(f"passo {i} ({acao}) {p.get('id') or p.get('botao') or p.get('rotulo') or ''}: {e}")
+                classe = ErroPasso if self.sessao_viva() else ErroSessao
+                raise classe(f"passo {i} ({acao}) {p.get('id') or p.get('botao') or p.get('rotulo') or ''}: {texto_do_erro(e)}")
         tipo, msg = self.barra()
         if not self.simular and caminho.suffix and not caminho.exists():
             raise ErroPasso(f"O arquivo não foi gravado. Barra de status: {msg}")
@@ -1080,7 +1224,30 @@ def extrair(cfg: dict, trilha: str, ano: int, de: int, ate: int, transacoes=None
     novo = f_log.tell() == 0
     resultados = []
     insumos_cache = {}
+    # Proteções contra o "erro em cascata" (ex.: 385 erros na ZPP12 porque a sessão do SAP caiu no começo):
+    #  - antes de dar ERRO, confere se a sessão ainda responde; se não, espera um pouco (lista grande ainda
+    #    sendo desenhada), tenta reconectar uma vez e refaz o item;
+    #  - se não voltar, PARA a extração com uma mensagem clara em vez de seguir errando item por item;
+    #  - para também depois de N erros seguidos (max_erros_seguidos no config).
+    max_seguidos = int(cfg.get("max_erros_seguidos", 6))
+    espera_sessao = float(cfg.get("espera_sessao_segundos", 60))
+    pasta_erros = pasta / "erros"
+    seguidos, interrompido = 0, ""
     avisar(f"{len(plano)} extração(ões) planejada(s) → {pasta}")
+
+    def rodar_item(item, caminho):
+        if item["insumos_kr"]:
+            if simular:
+                item["ctx"]["materiais"] = ["<códigos da aba Insumos>"]
+            else:
+                if item["centro"] not in insumos_cache:
+                    insumos_cache[item["centro"]] = ler_insumos_kr(cfg[item["trilha"]], item["centro"])
+                item["ctx"]["materiais"] = insumos_cache[item["centro"]]
+        robo.notas = []
+        robo.abrir_transacao(item["tcode"])
+        st = robo.rodar_passos(item["passos"], item["ctx"], caminho)
+        return st, "; ".join(robo.notas)
+
     with f_log as f:
         w = csv.writer(f, delimiter=";")
         if novo:
@@ -1096,33 +1263,71 @@ def extrair(cfg: dict, trilha: str, ano: int, de: int, ate: int, transacoes=None
                 status, msg, seg = "JÁ EXISTIA", "use --refazer para baixar de novo", 0
             else:
                 t0 = time.time()
-                try:
-                    if simular:
-                        avisar(f"{rotulo} → {caminho.name}")
-                    if item["insumos_kr"]:
+                if simular:
+                    avisar(f"{rotulo} → {caminho.name}")
+                refeito = False
+                while True:
+                    try:
+                        status, msg = rodar_item(item, caminho)
+                        break
+                    except Exception as e:                    # noqa: BLE001
+                        status, msg = "ERRO", (str(e) if isinstance(e, ErroPasso) else texto_do_erro(e))
                         if simular:
-                            item["ctx"]["materiais"] = ["<códigos da aba Insumos>"]
+                            break
+                        viva = robo.sessao_viva() or robo.aguardar_sessao(espera_sessao)
+                        if viva:
+                            nome_foto = f"{dt.datetime.now():%Y%m%d-%H%M%S} {item['transacao']} {item['centro']} {item['grupo']} {item['mes']:02d}-{item['ano']}.png"
+                            foto = robo.foto(pasta_erros / " ".join(nome_foto.split()))
+                            if foto:
+                                msg += f" · print da tela: {foto}"
+                            robo.voltar_ao_inicio()
+                            if not isinstance(e, ErroSessao) or refeito:
+                                break
+                            refeito = True                    # a sessão só estava ocupada: tenta de novo
+                            continue
+                        janelas = janelas_windows_abertas()
+                        if janelas:
+                            msg += " · janela(s) do Windows aberta(s): " + ", ".join(janelas)
+                        if not refeito:
+                            nova, motivo = reconectar_sap(cfg)
+                            if nova is not None:
+                                robo.s = nova
+                                refeito = True
+                                avisar(f"AVISO a sessão do SAP parou de responder em {rotulo.split('] ', 1)[-1]}; "
+                                       "reconectei e vou refazer este item.")
+                                continue
                         else:
-                            if item["centro"] not in insumos_cache:
-                                insumos_cache[item["centro"]] = ler_insumos_kr(cfg[item["trilha"]], item["centro"])
-                            item["ctx"]["materiais"] = insumos_cache[item["centro"]]
-                    robo.notas = []
-                    robo.abrir_transacao(item["tcode"])
-                    status = robo.rodar_passos(item["passos"], item["ctx"], caminho)
-                    msg = "; ".join(robo.notas)
-                except ErroPasso as e:
-                    status, msg = "ERRO", str(e)
-                    robo.voltar_ao_inicio()
+                            motivo = "a sessão caiu de novo logo depois de reconectar"
+                        interrompido = (f"a sessão do SAP parou de responder e não consegui reconectar ({motivo}). "
+                                        "Confira se o SAP está aberto e logado e se não ficou nenhuma janela do "
+                                        "Windows aberta (aviso de segurança, Salvar como); depois rode de novo: "
+                                        "os arquivos já gravados são pulados.")
+                        if janelas:
+                            interrompido += " Janela(s) aberta(s) agora: " + ", ".join(janelas) + "."
+                        break
                 seg = round(time.time() - t0, 1)
             avisar(f"{rotulo}: {status}{(' — ' + msg) if msg else ''}")
             w.writerow([dt.datetime.now().strftime("%d/%m/%Y %H:%M:%S"), item["trilha"], item["transacao"], item["centro"],
                         item["grupo"], item["ano"], item["mes"], status, str(caminho), msg, seg])
             f.flush()
             resultados.append(dict(item, status=status, mensagem=msg, caminho=str(caminho)))
+            seguidos = seguidos + 1 if status == "ERRO" else 0
+            if not interrompido and not simular and max_seguidos and seguidos >= max_seguidos:
+                interrompido = (f"{seguidos} erros seguidos. Parei para não repetir o mesmo erro nos "
+                                f"{len(plano) - n} item(ns) que faltam. Último erro: {msg}")
+            if interrompido:
+                faltam = len(plano) - n
+                avisar(f"PARADO: {interrompido}")
+                w.writerow([dt.datetime.now().strftime("%d/%m/%Y %H:%M:%S"), item["trilha"], "", "", "", "", "",
+                            "PARADO", "", f"{interrompido} ({faltam} item(ns) não rodados)", 0])
+                f.flush()
+                break
     ok = sum(r["status"] == "OK" for r in resultados)
     erros = [r for r in resultados if r["status"] == "ERRO"]
     sem = sum(r["status"] == "SEM DADOS" for r in resultados)
-    avisar(f"\nConcluído: {ok} arquivo(s) gravado(s), {sem} sem dados, {len(erros)} erro(s). Log: {log_path}")
+    nao_rodados = len(plano) - len(resultados)
+    avisar(f"\nConcluído: {ok} arquivo(s) gravado(s), {sem} sem dados, {len(erros)} erro(s)"
+           f"{f', {nao_rodados} não rodado(s)' if nao_rodados else ''}. Log: {log_path}")
     return resultados
 
 

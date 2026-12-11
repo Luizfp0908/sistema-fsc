@@ -186,7 +186,7 @@ def abrir_no_sistema(caminho):
 # ----------------------------------------------------------------------------
 SAP = {"rodando": False, "total": 0, "feito": 0, "atual": "", "cont": {}, "log": [], "erros": [],
        "inicio": None, "fim": None, "parar": False, "simulacao": False, "trilha": "", "resultados": [],
-       "run_movs": None}
+       "run_movs": None, "interrompido": ""}
 SAP_TRAVA = threading.Lock()
 RE_ITEM = re.compile(r"^\[(\d+)/(\d+)\]\s+(.*?)(?::\s+(OK|SEM DADOS|ERRO|JÁ EXISTIA)(?:\s+—\s+(.*))?)?(?:\s+→.*)?$")
 DESCRICOES_SAP = {
@@ -258,7 +258,7 @@ def sap_iniciar(p):
             return {"ok": False, "erro": "Já tem uma extração rodando."}
         SAP.update(rodando=True, total=0, feito=0, atual="Conectando ao SAP…", cont={}, log=[], erros=[],
                    inicio=dt.datetime.now().strftime("%H:%M:%S"), fim=None, parar=False,
-                   simulacao=p["simular"], trilha=p["trilha"], resultados=[], run_movs=None)
+                   simulacao=p["simular"], trilha=p["trilha"], resultados=[], run_movs=None, interrompido="")
 
     def avisar(linha):
         with SAP_TRAVA:
@@ -276,6 +276,9 @@ def sap_iniciar(p):
                         SAP["cont"][st] = SAP["cont"].get(st, 0) + 1
                         if st == "ERRO":
                             SAP["erros"].append({"item": rot, "msg": msg or ""})
+                elif l.startswith("PARADO:"):          # o robô parou sozinho (sessão do SAP caiu, erros seguidos)
+                    SAP["interrompido"] = l[len("PARADO:"):].strip()
+                    SAP["erros"].append({"item": "Extração interrompida", "msg": SAP["interrompido"]})
             SAP["log"] = SAP["log"][-600:]
 
     def tarefa():
@@ -297,9 +300,11 @@ def sap_iniciar(p):
                 SAP["resultados"] = [{"trilha": r["trilha"], "transacao": r["transacao"], "centro": r["centro"],
                                       "status": r["status"], "caminho": r["caminho"]} for r in res or []]
                 SAP["rodando"] = False
-                SAP["atual"] = "Parado" if SAP["parar"] else "Concluído"
+                SAP["atual"] = ("Parado" if SAP["parar"] else
+                                "Interrompido (veja o motivo nos erros)" if SAP["interrompido"] else "Concluído")
                 SAP["fim"] = dt.datetime.now().strftime("%H:%M:%S")
-                encadear = p["encadear"] and not SAP["parar"] and bool(arquivos_para_movs())
+                encadear = (p["encadear"] and not SAP["parar"] and not SAP["interrompido"]
+                            and bool(arquivos_para_movs()))
             if encadear:                               # fluxo completo: Movs -> Resumo -> relatório HTML
                 try:
                     r = sap_para_movs(p["depois"])
