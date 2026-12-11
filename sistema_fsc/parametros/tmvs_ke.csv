@@ -1,0 +1,27 @@
+tmv;descricao;aba_resumo;grupo_relatorio;linha_consolidacao;regra;status;vigencia_inicio;aprovado_por;observacao
+101;EM entrada mercadorias;Recebimento Insumos;Recebimento;Entradas (101/102);Valor da MB51 com sinal, liquido 101 - 102;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC
+102;EM p/pedido estorno;Recebimento Insumos;Recebimento;Entradas (101/102);Estorno do 101;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC
+X11;TR deposito->depos.;Recebimento Insumos;Recebimento;Entradas (X11/X12);Valor da MB51 com sinal, liquido X11 - X12;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC
+X12;ET dep.->dep.;Recebimento Insumos;Recebimento;Entradas (X11/X12);Estorno do X11;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC
+261;SM para ordem;Consumo na Produção;Consumo;Consumo na produção (261/262);Valor da MB51 com sinal, liquido 261 - 262;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC
+262;DM para ordem;Consumo na Produção;Consumo;Consumo na produção (261/262);Estorno do 261;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC
+303;TR Retir.dpst.->cent;Transferências (saídas);Transf. realizadas;Transferências realizadas (303/304);Valor da MB51 com sinal;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC
+304;ET Retir.dpst.->cent;Transferências (saídas);Transf. realizadas;Transferências realizadas (303/304);Estorno do 303;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC
+305;TR armazenar no cent;Transferências (entradas);Transf. recebidas;Transferências recebidas (305/306);Valor da MB51 com sinal;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC
+306;ET armazenar no cent;Transferências (entradas);Transf. recebidas;Transferências recebidas (305/306);Estorno do 305;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC (par do 305)
+701;EM inventario depos.;;Inventário;Inventário (701/702);Valor da MB51 com sinal;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC
+702;SM inventario dpst.;;Inventário;Inventário (701/702);Valor da MB51 com sinal;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC
+301;TR transf.cent->cent;;Transf. entre centros;TMv 301/302;Sinal pela linha da MB51 (+ recebe, - envia);Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual
+302;ET transf.cent->cent;;Transf. entre centros;TMv 301/302;Estorno do 301;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual
+X01;TR transf.cent->cent;;Transf. entre centros;TMv X01/X02;Sinal pela linha da MB51;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual
+X02;ET transf.cent->cent;;Transf. entre centros;TMv X01/X02;Estorno do X01;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual
+309;TR Retif.mat.p/mat.;;PSA / retificação;Transferência de Papel para PSA (309/310);Sinal pela linha da MB51;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo FSC + manual
+601;RM remessa mercador.;;Remessa;TMv 601/602;Valor da MB51 com sinal;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual
+411;TR deposito->depos.;;Transf. entre depósitos;TMv 411/412;Sinal pela linha (MB51 filtrada por deposito);Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual
+311;TR transf.no centro;;Transf. entre depósitos;Transferência no centro (311/312);Sinal pela linha (MB51 filtrada por deposito);Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual
+911;TR transf.no centro;;Transf. entre depósitos;TMv 911;Sinal pela linha (MB51 filtrada por deposito);Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual
+413;TR dep.->ordem cli.;;Transf. entre depósitos;TMv 413/414;Sinal pela linha;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual
+414;ET dep.->ord.cli.;;Transf. entre depósitos;TMv 413/414;Estorno do 413;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual
+909;TR Retif.Prod.p/Prod;;PSA / retificação;TMv 909;Sinal pela linha, soma zero no centro;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual
+Z12;EM DifInv dep.DUV;;Inventário;TMv Z11/Z12;Valor da MB51 com sinal;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual
+Z61;SM para ordem DUV;;Outras;TMv Z61/Z62;Valor da MB51 com sinal;Aprovado;2026-01-01;Luiz (11/12/2026);Resumo manual

@@ -119,3 +119,14 @@ sem internet e pode ir por e-mail/Teams. Para cada unidade:
   - TODAS as linhas da MB51 (100 por pagina), com busca, filtro de TMv, ordenacao e "Exportar CSV".
 Em Atualizar (Opcoes) fica marcado "gerar tambem o relatorio HTML do ano": cada atualizacao das
 Movs ja deixa o relatorio novo pronto. Referencia de tamanho: ~380 mil linhas = 7 MB.
+
+
+6. REGRAS EM PLANILHA (11/12/2026)
+----------------------------------
+As regras de TMv e os codigos de centro sairam do codigo e foram para a pasta "parametros":
+  parametros\tmvs_ke.csv           uma linha por TMv (abre no Excel): aba do Resumo, grupo do
+                                   relatorio, linha da Consolidacao, regra, status e quem aprovou.
+                                   So status "Aprovado" vale. TMv que aparecer nos dados sem regra
+                                   aprovada sai no Resumo como "EXCEÇÃO ... TMv sem regra aprovada".
+  parametros\centros_apelidos.csv  codigo da MB51 -> unidade do Resumo (IT01->ITA1, FS01->FST1, RV01->RD01).
+Para mudar uma regra: edite a linha no Excel, salve como CSV (separado por ponto e virgula) e rode de novo.
