@@ -241,7 +241,7 @@ def executar(saida_dir, ano=None, centros=None, destino=None):
         pasta = saida_dir / PASTA_RELATORIOS
         pasta.mkdir(parents=True, exist_ok=True)
         sufixo = f" {ano}" if ano else ""
-        destino = pasta / f"Movimentacoes FSC{sufixo} {agora:%Y-%m-%d %Hh%M}.html"
+        destino = pasta / f"Movimentacoes FSC{sufixo}.html"      # sempre o mesmo arquivo, regravado
     destino = Path(destino)
     destino.write_text(montar_html(dados), encoding="utf-8")
     mb = destino.stat().st_size / 1048576

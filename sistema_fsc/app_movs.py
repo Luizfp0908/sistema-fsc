@@ -190,7 +190,7 @@ def abrir_no_sistema(caminho):
 # ----------------------------------------------------------------------------
 SAP = {"rodando": False, "total": 0, "feito": 0, "atual": "", "cont": {}, "log": [], "erros": [],
        "inicio": None, "fim": None, "parar": False, "simulacao": False, "trilha": "", "resultados": [],
-       "run_movs": None, "interrompido": ""}
+       "run_movs": None, "interrompido": "", "consolidacao": None}
 SAP_TRAVA = threading.Lock()
 RE_ITEM = re.compile(r"^\[(\d+)/(\d+)\]\s+(.*?)(?::\s+(OK|SEM DADOS|ERRO|JÁ EXISTIA)(?:\s+—\s+(.*))?)?(?:\s+→.*)?$")
 DESCRICOES_SAP = {
@@ -264,7 +264,8 @@ def sap_iniciar(p):
             return {"ok": False, "erro": "Já tem uma extração rodando."}
         SAP.update(rodando=True, total=0, feito=0, atual="Conectando ao SAP…", cont={}, log=[], erros=[],
                    inicio=dt.datetime.now().strftime("%H:%M:%S"), fim=None, parar=False,
-                   simulacao=p["simular"], trilha=p["trilha"], resultados=[], run_movs=None, interrompido="")
+                   simulacao=p["simular"], trilha=p["trilha"], resultados=[], run_movs=None, interrompido="",
+                   consolidacao=None)
 
     def avisar(linha):
         with SAP_TRAVA:
@@ -311,17 +312,40 @@ def sap_iniciar(p):
                 SAP["atual"] = ("Parado" if SAP["parar"] else
                                 "Interrompido (veja o motivo nos erros)" if SAP["interrompido"] else "Concluído")
                 SAP["fim"] = dt.datetime.now().strftime("%H:%M:%S")
-                encadear = (p["encadear"] and not SAP["parar"] and not SAP["interrompido"]
-                            and bool(arquivos_para_movs()))
-            if encadear:                               # fluxo completo: Movs -> Resumo -> relatório HTML
-                try:
-                    r = sap_para_movs(p["depois"])
+                gravou = any(r["status"] == "OK" for r in SAP["resultados"])
+                encadear = (p["encadear"] and p["trilha"] == "KE" and not p["simular"] and not SAP["parar"]
+                            and gravou)
+                if encadear:
+                    SAP["consolidacao"] = {"rodando": True, "relatorio": "", "conferencias": "", "erro": ""}
+            if encadear:
+                # fluxo único: tudo o que foi baixado entra no MESMO banco (fsc.db) e regrava o MESMO
+                # Resumo FSC KE <ano>.html (+ Excel e cópia no SharePoint). Nada de um HTML novo por execução.
+                with SAP_TRAVA:
+                    SAP["log"].append("→ Consolidando no banco e atualizando o Resumo HTML…")
+
+                def log_cons(linha):
                     with SAP_TRAVA:
-                        SAP["run_movs"] = r["run"]
-                        SAP["log"].append(f"→ Atualizando as planilhas Movs com {r['arquivos']} arquivo(s)…")
+                        SAP["log"].extend(l for l in str(linha).splitlines() if l.strip())
+                        SAP["log"] = SAP["log"][-600:]
+                try:
+                    with FECH_TRAVA:
+                        if FECH["rodando"]:
+                            raise RuntimeError("o Fechamento do mês está rodando")
+                        FECH["rodando"] = True
+                    try:
+                        out = fech.atualizar_mes(p["ano"], p["meses"][-1], sap=False, avisar=log_cons, cfg=fech_cfg())
+                    finally:
+                        with FECH_TRAVA:
+                            FECH["rodando"] = False
+                    with SAP_TRAVA:
+                        SAP["consolidacao"] = {"rodando": False, "relatorio": out.get("relatorio", ""),
+                                               "conferencias": out.get("conferencias", ""), "erro": "",
+                                               "publicado": bool(out.get("publicado"))}
                 except Exception as e:                 # noqa: BLE001
                     with SAP_TRAVA:
-                        SAP["erros"].append({"item": "Planilhas Movs", "msg": str(e)})
+                        SAP["consolidacao"] = {"rodando": False, "relatorio": "", "conferencias": "",
+                                               "erro": f"{type(e).__name__}: {e}"}
+                        SAP["erros"].append({"item": "Banco / Resumo HTML", "msg": str(e)})
     threading.Thread(target=tarefa, daemon=True).start()
     return {"ok": True}
 
@@ -1050,7 +1074,7 @@ PAGINA = r'''<!doctype html>
     <!-- EXTRAIR SAP -->
     <section id="p-sap" class="pagina" hidden>
       <h2>Extrair do SAP</h2>
-      <p class="sub">O robô abre o SAP GUI, preenche cada transação como no manual e grava os arquivos. No fim, o MB51 e a ZPP12 vão sozinhos para as planilhas Movs, o Resumo e o relatório HTML (dá para desligar embaixo).</p>
+      <p class="sub">O robô abre o SAP GUI, preenche cada transação como no manual e grava os arquivos. No fim, tudo entra no banco (fsc.db) e o mesmo Resumo FSC KE do ano é regravado, em HTML e Excel (dá para desligar embaixo).</p>
       <div class="centros" id="sapTopo"></div>
       <div id="sapErroCfg"></div>
       <div id="sapTela">
@@ -1074,7 +1098,7 @@ PAGINA = r'''<!doctype html>
           <div class="opts">
             <label><input type="checkbox" id="sapRefazer"> Baixar de novo o que já existe</label>
             <label><input type="checkbox" id="sapSimular"> Só simular (sem SAP)</label>
-            <label title="Usa as Opções da página Atualizar (pasta, Resumo e relatório HTML)"><input type="checkbox" id="sapEncadear" checked> No fim, atualizar planilhas, Resumo e relatório</label>
+            <label title="Importa no banco fsc.db e regrava o mesmo Resumo FSC KE do ano (HTML e Excel)"><input type="checkbox" id="sapEncadear" checked> No fim, consolidar no banco e atualizar o Resumo HTML</label>
           </div>
           <button class="btn" id="sapExtrair" disabled>Extrair</button>
         </div>
@@ -1086,7 +1110,7 @@ PAGINA = r'''<!doctype html>
           <div class="erros-sap" id="sapErros"></div>
           <div id="sapEtapa2"></div>
           <div class="linha-bts">
-            <button class="mini cheio" id="sapMovs" hidden>Atualizar planilhas Movs com estes arquivos</button>
+            <button class="mini" id="sapMovs" hidden>Atualizar também as planilhas Movs antigas</button>
             <button class="mini" id="sapPasta">Abrir pasta</button>
             <span class="dica" id="sapMovsDica"></span>
           </div>
@@ -1409,7 +1433,16 @@ function sapAcompanhar() {
     $("#sapErros").innerHTML = (s.erros || []).slice(-8).map(e => `<div><b>${esc(e.item)}</b> — ${esc(e.msg)}</div>`).join("");
     const lg = $("#sapLog"); lg.textContent = (s.log || []).join("\n"); lg.scrollTop = lg.scrollHeight;
     let etapa2Rodando = false;
-    if (s.run_movs) {
+    const K = s.consolidacao;
+    if (K) {
+      etapa2Rodando = K.rodando;
+      $("#sapEtapa2").innerHTML = K.rodando
+        ? '<div class="linha-bts"><div class="spin" style="width:22px;height:22px;border-width:3px;margin:0"></div><b>Consolidando no banco e atualizando o Resumo HTML…</b></div>'
+        : K.erro ? `<div class="falha" style="margin-top:10px"><b>O Resumo não foi atualizado:</b> ${esc(K.erro)}</div>`
+        : `<div class="ok-titulo" style="justify-content:flex-start;margin:12px 0 6px">✓ Banco e Resumo atualizados</div>` +
+          `<div class="meta">${esc(nomeArq(K.relatorio))} (o mesmo arquivo, regravado) · ${esc(K.conferencias)}${K.publicado ? " · copiado para o SharePoint" : ""}</div>` +
+          `<div class="linha-bts" style="margin-top:6px"><button class="mini cheio" data-f-abrir="relatorio">Abrir Resumo HTML</button><button class="mini" data-f-abrir="excel">Abrir Excel</button></div>`;
+    } else if (s.run_movs) {
       try {
         const r = await api("/status?run=" + s.run_movs);
         etapa2Rodando = !r.done;
@@ -1422,8 +1455,8 @@ function sapAcompanhar() {
         if (r.done && !SAPX.etapa2Fim) { SAPX.etapa2Fim = true; carregarInfo(); }
       } catch (e) {}
     } else { $("#sapEtapa2").innerHTML = ""; SAPX.etapa2Fim = false; }
-    $("#sapMovs").hidden = s.rodando || !s.para_movs || !!s.run_movs;
-    $("#sapMovsDica").textContent = (!s.rodando && s.para_movs && !s.run_movs) ? `${s.para_movs} arquivo(s) de MB51/ZPP12 prontos para as planilhas` : "";
+    $("#sapMovs").hidden = s.rodando || !s.para_movs || !!s.run_movs || !!K;
+    $("#sapMovsDica").textContent = (!s.rodando && s.para_movs && !s.run_movs && !K) ? `${s.para_movs} arquivo(s) de MB51/ZPP12 prontos para as planilhas antigas (Movs)` : "";
     if (!s.rodando && !etapa2Rodando) { clearInterval(SAPX.timer); sapResumo(); }
   };
   passo(); SAPX.timer = setInterval(passo, 900);
@@ -1461,6 +1494,8 @@ $("#p-sap").addEventListener("click", e => {
 });
 $("#sapExtrair").onclick = sapExtrair;
 $("#sapEtapa2").addEventListener("click", async e => {
+  const f = e.target.closest("[data-f-abrir]");
+  if (f) { try { await post("/fech/abrir", {alvo: f.dataset.fAbrir, ano: SAPX.ano}); } catch (err) { alert("Não consegui abrir: " + err.message); } return; }
   const b = e.target.closest("[data-sap-abrir]"); if (!b) return;
   try { await post("/abrir", {saida: $("#pastaSaida").value, caminho: b.dataset.sapAbrir}); }
   catch (err) { alert("Não consegui abrir: " + err.message); }

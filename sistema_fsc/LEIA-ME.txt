@@ -99,8 +99,9 @@ PASSO A PASSO PELA TELA "EXTRAIR SAP" (escolher centros/transacoes a mao):
    Embaixo aparece quantos arquivos vao ser baixados. Clique Extrair e confirme.
 4. O quadro "Andamento" mostra a barra de progresso, quantos foram salvos, sem dados, ja existiam e os
    erros (com o motivo). O botao vira "Parar" enquanto roda. "Abrir pasta" abre C:\FSC\extracoes\KE.
-5. Terminou: as planilhas Movs, o Resumo e o relatorio HTML ja saem prontos no quadro "Andamento",
-   com botao "Abrir" em cada um. A ZS69 (faturamento) continua entrando pela pagina Resumo.
+5. Terminou: tudo entra no banco C:\FSC\fsc.db e o MESMO arquivo C:\FSC\relatorios\Resumo FSC KE <ano>.html
+   (e o .xlsx) e regravado; nao nasce um HTML novo a cada extracao. Botao "Abrir Resumo HTML" no Andamento.
+   As planilhas Movs antigas so sao atualizadas se voce clicar em "Atualizar tambem as planilhas Movs antigas".
 6. Para fechar o sistema, feche a janela "Sistema FSC" (preta) na barra de tarefas.
 
 Testar sem SAP: marque "So simular" na barra de baixo - roda tudo sem abrir o SAP.

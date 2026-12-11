@@ -134,3 +134,13 @@ def test_gravar_pasta_de_publicacao(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         fechamento.gravar_publicar_em([str(tmp_path / "nao existe")])
     assert fechamento.gravar_publicar_em([]) == []
+
+
+def test_rodar_varias_vezes_regrava_o_mesmo_html(cenario):
+    _, p, ent, tmp = cenario
+    for mes in (1, 1, 2):
+        fechamento.atualizar_mes(ANO, mes, sap=False, cfg=_cfg(ent, tmp), p=p, avisar=lambda *_: None)
+    assert sorted(x.name for x in (tmp / "rel").iterdir()) == [f"Resumo FSC KE {ANO}.html", f"Resumo FSC KE {ANO}.xlsx"]
+    import sqlite3
+    con = sqlite3.connect(tmp / "fsc_mes.db")
+    assert con.execute("SELECT COUNT(*) FROM movimentos").fetchone()[0] == 8     # importar de novo não duplica
