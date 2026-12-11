@@ -8,6 +8,9 @@ fechamento.py - Monta o Resumo FSC KE a partir dos arquivos do SAP e do BI, usan
                   exceções no banco e gera o HTML "Resumo FSC KE <ano>.html".
 
 USO
+    python fechamento.py mes --ano 2026 --mes 11                o mês inteiro: robô SAP (MB51, ZPP12, ZS69),
+                                                                importação e relatório (= botão "Atualizar mês")
+    python fechamento.py mes --ano 2026 --mes 11 --sem-sap      só importa o que já está nas pastas e recalcula
     python fechamento.py tudo --ano 2026 PASTA [PASTA ...]      importa e gera o relatório
     python fechamento.py importar PASTA [PASTA ...]
     python fechamento.py relatorio --ano 2026
@@ -27,7 +30,7 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 
-from fsc import VERSAO, banco, calculo, importar, parametros, relatorio_html  # noqa: E402
+from fsc import VERSAO, banco, calculo, importar, parametros, relatorio_html, situacao  # noqa: E402
 
 CONFIG = AQUI / "config_fechamento.json"
 PADRAO = {"banco": str(AQUI / "dados" / "fsc.db"), "saida": str(AQUI / "relatorios"),
@@ -86,23 +89,103 @@ def cmd_relatorio(con, p, ano, saida, avisar=print) -> Path:
     return destino
 
 
+TRANSACOES_MES = ("MB51", "ZPP12", "ZS69")
+
+
+def atualizar_mes(ano: int, mes: int, sap: bool = True, refazer: bool = False, simular: bool = False,
+                  centros=None, avisar=print, parar=None, cfg: dict | None = None, extrator=None, p=None) -> dict:
+    """O fechamento de um mês num passo só (botão "Atualizar mês"):
+        1. robô SAP baixa MB51, ZPP12 e ZS69 do mês para todos os centros KE (pula o que já foi baixado,
+           a não ser com refazer=True). O export do BI continua manual: basta pôr o arquivo na pasta de entrada.
+        2. importa no banco tudo o que está nas pastas de entrada (o que já foi importado é ignorado).
+        3. recalcula o ano e gera o Resumo HTML.
+    Se o robô parar (sessão do SAP caiu, erros seguidos), a importação e o relatório rodam com o que já chegou,
+    e o motivo volta em 'interrompido'."""
+    cfg = cfg or config()
+    out = {"ano": ano, "mes": mes, "extracao": {}, "interrompido": "", "relatorio": "", "conferencias": {},
+           "importacao": {}, "simulado": bool(sap and simular)}
+    if sap:
+        if extrator is None:
+            import extrair_sap as extrator                    # só carrega o pywin32 quando vai usar o SAP
+        cfg_sap = extrator.carregar_config()
+        cs = list(centros or cfg_sap["KE"]["centros"])
+        avisar(f"=== 1/3 Extração SAP {mes:02d}/{ano}: {', '.join(TRANSACOES_MES)} · {len(cs)} centro(s) ===")
+
+        def avisar_sap(linha):
+            for l in str(linha).splitlines():
+                if l.startswith("PARADO:"):
+                    out["interrompido"] = l[len("PARADO:"):].strip()
+                avisar(l)
+        try:
+            res = extrator.extrair(cfg_sap, "KE", ano, mes, mes, list(TRANSACOES_MES), cs, simular=simular,
+                                   refazer=refazer, avisar=avisar_sap, meses=[mes], parar=parar)
+        except SystemExit as e:                               # SAP fechado, scripting desligado...
+            out["interrompido"] = str(e)
+            avisar(f"PARADO: {e}")
+            res = []
+        for r in res or []:
+            out["extracao"][r["status"]] = out["extracao"].get(r["status"], 0) + 1
+        if parar and parar():
+            avisar("Parado pelo usuário: importação e relatório não rodaram.")
+            out["interrompido"] = out["interrompido"] or "parado pelo usuário"
+            return out
+        if simular:
+            avisar("Simulação do SAP: nenhum arquivo foi gravado.")
+    else:
+        avisar("=== 1/3 Extração SAP: pulada (só recalcular) ===")
+    p = p or parametros.carregar()
+    con = banco.abrir(cfg["banco"])
+    try:
+        avisar("=== 2/3 Importação ===")
+        rel = cmd_importar(con, p, cfg["pastas_entrada"], avisar)
+        for r in rel:
+            out["importacao"][r["status"]] = out["importacao"].get(r["status"], 0) + 1
+        avisar(f"=== 3/3 Resumo HTML {ano} ===")
+        destino = cmd_relatorio(con, p, ano, cfg["saida"], avisar)
+        out["relatorio"] = str(destino)
+        r = con.execute("SELECT resultado FROM execucoes ORDER BY id DESC LIMIT 1").fetchone()
+        out["conferencias"] = r[0] if r else ""
+        out["situacao"] = situacao.situacao_mes(con, p, ano, mes)
+    finally:
+        con.close()
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Resumo FSC KE: importa os arquivos e gera o relatório HTML.")
-    ap.add_argument("comando", choices=["tudo", "importar", "relatorio"])
+    ap.add_argument("comando", choices=["mes", "tudo", "importar", "relatorio"])
     ap.add_argument("pastas", nargs="*", help="pastas (ou arquivos) com MB51, ZPP12, ZS69 e export do BI")
     ap.add_argument("--ano", type=int, default=dt.date.today().year)
+    ap.add_argument("--mes", type=int, help="mês do comando 'mes' (padrão: mês anterior)")
+    ap.add_argument("--sem-sap", action="store_true", help="comando 'mes': não roda o robô, só importa e recalcula")
+    ap.add_argument("--refazer", action="store_true", help="comando 'mes': baixa de novo o que já foi extraído")
+    ap.add_argument("--simular", action="store_true", help="comando 'mes': robô em modo simulação (sem SAP)")
     ap.add_argument("--banco")
     ap.add_argument("--saida")
     ap.add_argument("--abrir", action="store_true", help="abre o HTML no navegador no fim")
     a = ap.parse_args(argv)
     cfg = config()
+    if a.banco:
+        cfg["banco"] = a.banco
+    if a.saida:
+        cfg["saida"] = a.saida
+    if a.comando == "mes":
+        hoje = dt.date.today()
+        mes = a.mes or (hoje.month - 1 or 12)
+        ano = a.ano if a.mes else (hoje.year if hoje.month > 1 else hoje.year - 1)
+        if a.pastas:
+            cfg["pastas_entrada"] = [str(Path(x).resolve()) for x in a.pastas]
+        out = atualizar_mes(ano, mes, sap=not a.sem_sap, refazer=a.refazer, simular=a.simular, cfg=cfg)
+        if a.abrir and out["relatorio"]:
+            webbrowser.open(Path(out["relatorio"]).resolve().as_uri())
+        return 0
     p = parametros.carregar()
-    con = banco.abrir(a.banco or cfg["banco"])
+    con = banco.abrir(cfg["banco"])
     try:
         if a.comando in ("tudo", "importar"):
             cmd_importar(con, p, a.pastas or cfg["pastas_entrada"])
         if a.comando in ("tudo", "relatorio"):
-            destino = cmd_relatorio(con, p, a.ano, a.saida or cfg["saida"])
+            destino = cmd_relatorio(con, p, a.ano, cfg["saida"])
             if a.abrir:
                 webbrowser.open(destino.resolve().as_uri())
     finally:

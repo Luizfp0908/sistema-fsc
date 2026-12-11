@@ -5,6 +5,10 @@ do fechamento e relatório HTML do Resumo.
 
 ## Como fica o fluxo
 
+Todo mês: `Abrir Sistema.bat` → tela **Fechamento do mês** → **Atualizar mês**. Esse botão faz os passos 1 e 3
+abaixo de uma vez e mostra, por unidade, o que já chegou (MB51, ZPP12 inicial/final, ZS69, BI, Total Waste).
+O export do BI é solto na própria tela e o Total Waste é digitado nela.
+
 1. **Robô** (`sistema_fsc/extrair_sap.py`, pela tela do `Abrir Sistema.bat`) extrai MB51, ZPP12 e ZS69 para
    `C:\FSC\extracoes\KE`.
 2. **Export do BI** (QRYFATUR_CARTPED_40, manual) vai para `C:\FSC\entrada`.
@@ -17,7 +21,8 @@ do fechamento e relatório HTML do Resumo.
 | Caminho | O que é |
 |---|---|
 | `sistema_fsc/fsc/` | núcleo novo: `parametros.py`, `banco.py` (SQLite), `importar.py`, `calculo.py`, `relatorio_html.py` |
-| `sistema_fsc/fechamento.py` | linha de comando do fechamento (`tudo`, `importar`, `relatorio`) |
+| `sistema_fsc/fechamento.py` | fechamento: `mes` (= botão Atualizar mês), `tudo`, `importar`, `relatorio` |
+| `sistema_fsc/fsc/situacao.py` | o que já chegou no mês, por unidade, e gravação do Total Waste |
 | `sistema_fsc/parametros/` | regras em CSV: TMvs, unidades, máquinas/Tipo Cert, grupos da ZS69, Total Waste |
 | `sistema_fsc/extrair_sap.py` | robô do SAP (para sozinho se a sessão cair, com print da tela do erro) |
 | `sistema_fsc/gerar_movs.py`, `gerar_resumo.py`, `gerar_relatorio.py` | fluxo anterior por planilhas (continua funcionando) |

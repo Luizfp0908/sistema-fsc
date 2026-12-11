@@ -73,6 +73,20 @@ Acoes possiveis nos passos do config:
 
 3. TODO MES
 -----------
+JEITO RAPIDO (tela "Fechamento do mes", a primeira do menu):
+1. Abra o SAP Logon e entre no PROD (uma sessao so).
+2. Duplo clique em "Abrir Sistema.bat". A tela "Fechamento do mes" ja abre no mes anterior.
+3. Solte o export do BI do mes no quadro 3 (vai para C:\FSC\entrada).
+4. Digite o Total Waste da Controladoria na coluna TW e clique "Salvar Total Waste".
+5. Clique "Atualizar mes". O robo baixa MB51, ZPP12 e ZS69 de todos os centros (pula o que ja foi
+   baixado), importa tudo no banco C:\FSC\fsc.db e gera C:\FSC\relatorios\Resumo FSC KE <ano>.html.
+   No fim, "Abrir Resumo HTML". A tabela "O que ja chegou" mostra o que ainda falta por unidade.
+   - Se o SAP cair, o robo para, o Resumo sai com o que chegou; clique "Atualizar mes" de novo depois.
+   - "So recalcular": nao usa o SAP; so importa o que esta nas pastas e gera o Resumo (use depois de
+     soltar o BI ou mudar o Total Waste).
+   Linha de comando: python fechamento.py mes --ano 2026 --mes 11   (ou --sem-sap)
+
+PASSO A PASSO PELA TELA "EXTRAIR SAP" (escolher centros/transacoes a mao):
 1. Abra o SAP Logon e entre no PROD (uma sessao so; nao use o SAP enquanto o robo trabalha).
 2. Duplo clique em "Abrir Sistema.bat" e va em "Extrair SAP" (abre so no seu computador).
 3. Na pagina:

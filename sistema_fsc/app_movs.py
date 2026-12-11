@@ -7,6 +7,8 @@ COMO USAR
     1) Deixe este arquivo na mesma pasta do gerar_movs.py
     2) Duplo clique em "Abrir Sistema.bat"  (ou:  python app_movs.py)
     3) No navegador:
+         FECHAMENTO DO MES -> escolha o mes e clique em "Atualizar mes": o robo baixa MB51/ZPP12/ZS69,
+                     o sistema importa no banco (fsc.db) e gera o Resumo FSC KE em HTML
          EXTRAIR SAP -> o robo baixa MB51/ZPP12/ZS69 do SAP GUI (macros) e manda para as planilhas
          ATUALIZAR -> solte os arquivos novos do mes no quadrado e clique no botao
          CRIAR     -> monta a planilha do zero com o que voce soltar
@@ -42,6 +44,8 @@ from urllib.parse import urlparse, parse_qs, unquote
 import gerar_movs as gm
 import gerar_resumo as gr
 import gerar_relatorio as grel
+import fechamento as fech
+from fsc import banco as fbanco, parametros as fparam, situacao as fsit
 
 try:                                   # macros do SAP (extrator) — a página "Extrair SAP" usa este módulo
     import extrair_sap as ex
@@ -253,6 +257,8 @@ def sap_iniciar(p):
     p = sap_validar(p)
     if not p["centros"] or not p["transacoes"]:
         raise ValueError("marque pelo menos um centro e uma transação")
+    if FECH["rodando"]:
+        return {"ok": False, "erro": "O fechamento do mês está rodando. Espere terminar."}
     with SAP_TRAVA:
         if SAP["rodando"]:
             return {"ok": False, "erro": "Já tem uma extração rodando."}
@@ -366,6 +372,114 @@ def sap_para_movs(d):
 
 
 # ----------------------------------------------------------------------------
+# FECHAMENTO DO MES (botao "Atualizar mes": robo SAP -> banco -> Resumo HTML)
+# ----------------------------------------------------------------------------
+FECH = {"rodando": False, "parar": False, "etapa": "", "log": [], "res": None, "erro": "",
+        "inicio": None, "fim": None, "ano": None, "mes": None, "sap": True}
+FECH_TRAVA = threading.Lock()
+EXT_BI = (".xlsx", ".xls", ".txt")
+
+
+def fech_cfg():
+    cfg = fech.config()
+    manual = cfg.get("pasta_manual") or (cfg["pastas_entrada"][1] if len(cfg["pastas_entrada"]) > 1
+                                         else cfg["pastas_entrada"][0])
+    cfg["pasta_manual"] = fech._caminho(manual)
+    return cfg
+
+
+def fech_ano_mes(d):
+    hoje = dt.date.today()
+    ano = int(d.get("ano") or (hoje.year if hoje.month > 1 else hoje.year - 1))
+    mes = int(d.get("mes") or (hoje.month - 1 or 12))
+    if not 1 <= mes <= 12 or not 2000 <= ano <= 2100:
+        raise ValueError("mês ou ano inválido")
+    return ano, mes
+
+
+def fech_info(d):
+    ano, mes = fech_ano_mes(d)
+    cfg = fech_cfg()
+    p = fparam.carregar()
+    con = fbanco.abrir(cfg["banco"])
+    try:
+        sit = fsit.situacao_mes(con, p, ano, mes)
+    finally:
+        con.close()
+    rel = Path(cfg["saida"]) / f"Resumo FSC KE {ano}.html"
+    hoje = dt.date.today()
+    return {"ano": ano, "mes": mes, "ano_padrao": hoje.year if hoje.month > 1 else hoje.year - 1,
+            "mes_padrao": hoje.month - 1 or 12, "anos": list(range(hoje.year - 3, hoje.year + 2)),
+            "pastas": cfg["pastas_entrada"], "pasta_manual": cfg["pasta_manual"], "banco": cfg["banco"],
+            "saida": cfg["saida"], "sap_ok": ex is not None, "sap_erro": ERRO_EXTRATOR,
+            "relatorio": str(rel) if rel.exists() else "",
+            "relatorio_quando": dt.datetime.fromtimestamp(rel.stat().st_mtime).strftime("%d/%m/%Y %H:%M") if rel.exists() else "",
+            "situacao": sit}
+
+
+def fech_iniciar(d):
+    ano, mes = fech_ano_mes(d)
+    sap = bool(d.get("sap", True))
+    if sap and ex is None:
+        raise ValueError("o robô do SAP não carregou: " + ERRO_EXTRATOR)
+    with FECH_TRAVA, SAP_TRAVA:
+        if FECH["rodando"]:
+            return {"ok": False, "erro": "O fechamento já está rodando."}
+        if SAP["rodando"]:
+            return {"ok": False, "erro": "Tem uma extração rodando na tela Extrair SAP. Espere terminar."}
+        FECH.update(rodando=True, parar=False, etapa="Começando…", log=[], res=None, erro="", ano=ano, mes=mes,
+                    sap=sap, inicio=dt.datetime.now().strftime("%H:%M:%S"), fim=None)
+        if sap:
+            SAP.update(rodando=True, atual="Em uso pelo Fechamento do mês", total=0, feito=0, log=[], erros=[],
+                       cont={}, run_movs=None)        # a tela Extrair SAP não começa outra extração junto
+
+    def avisar(linha):
+        with FECH_TRAVA:
+            for l in str(linha).splitlines():
+                if not l.strip():
+                    continue
+                if l.startswith("==="):
+                    FECH["etapa"] = l.strip("= ").strip()
+                elif RE_ITEM.match(l.strip()):
+                    FECH["etapa"] = "Extração SAP · " + l.strip()
+                FECH["log"].append(l)
+            FECH["log"] = FECH["log"][-800:]
+
+    def tarefa():
+        try:
+            res = fech.atualizar_mes(ano, mes, sap=sap, refazer=bool(d.get("refazer")), simular=bool(d.get("simular")),
+                                     avisar=avisar, parar=lambda: FECH["parar"], cfg=fech_cfg(), extrator=ex)
+            res.pop("situacao", None)
+            with FECH_TRAVA:
+                FECH["res"] = res
+        except Exception as e:                        # noqa: BLE001
+            avisar(f"ERRO: {type(e).__name__}: {e}")
+            with FECH_TRAVA:
+                FECH["erro"] = f"{type(e).__name__}: {e}"
+        finally:
+            with FECH_TRAVA, SAP_TRAVA:
+                FECH["rodando"] = False
+                FECH["fim"] = dt.datetime.now().strftime("%H:%M:%S")
+                FECH["etapa"] = ("Parado" if FECH["parar"] else "Com erro" if FECH["erro"] else "Concluído")
+                if sap:
+                    SAP["rodando"] = False
+    threading.Thread(target=tarefa, daemon=True).start()
+    return {"ok": True}
+
+
+def fech_status():
+    with FECH_TRAVA:
+        return {k: FECH[k] for k in ("rodando", "parar", "etapa", "log", "res", "erro", "inicio", "fim", "ano", "mes", "sap")}
+
+
+def fech_gravar_tw(d):
+    ano, mes = fech_ano_mes(d)
+    valores = {str(k): v for k, v in (d.get("valores") or {}).items()}
+    n = fsit.gravar_tw(fparam.carregar(), ano, mes, valores, "Controladoria (digitado no sistema)")
+    return {"ok": True, "alteradas": n}
+
+
+# ----------------------------------------------------------------------------
 # SERVIDOR
 # ----------------------------------------------------------------------------
 class Handler(BaseHTTPRequestHandler):
@@ -426,6 +540,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._erro(str(e), 500)
         if u.path == "/sap/status":
             return self._resp(sap_status())
+        if u.path == "/fech/info":
+            try:
+                return self._resp(fech_info(qs))
+            except ValueError as e:
+                return self._erro(str(e))
+            except Exception as e:                   # noqa: BLE001
+                return self._erro(f"{type(e).__name__}: {e}", 500)
+        if u.path == "/fech/status":
+            return self._resp(fech_status())
         if u.path == "/info":
             pasta = pasta_saida(qs.get("saida"))
             return self._resp({"saida": str(pasta), "centros": sorted(gm.centros_existentes(pasta))})
@@ -498,6 +621,47 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=trabalhar, args=(run, modo, d.get("saida", ""), d.get("centro", ""), bool(d.get("resumo_depois")),
                                                          bool(d.get("relatorio_depois")), opcoes), daemon=True).start()
                 return self._resp({"ok": True})
+
+            if u.path == "/fech/upload":            # export do BI (manual) -> pasta de entrada
+                nome = Path(unquote(qs.get("name", ""))).name
+                if not nome or Path(nome).suffix.lower() not in EXT_BI:
+                    return self._erro(f"tipo de arquivo não aceito: {nome} (use .xlsx ou .txt)")
+                destino = Path(fech_cfg()["pasta_manual"])
+                destino.mkdir(parents=True, exist_ok=True)
+                alvo = destino / nome
+                tmp = alvo.with_name(alvo.name + ".parcial")
+                restante = int(self.headers.get("Content-Length") or 0)
+                with open(tmp, "wb") as f:
+                    while restante > 0:
+                        bloco = self.rfile.read(min(1 << 20, restante))
+                        if not bloco:
+                            break
+                        f.write(bloco)
+                        restante -= len(bloco)
+                tmp.replace(alvo)
+                return self._resp({"ok": True, "caminho": str(alvo)})
+            if u.path.startswith("/fech/"):
+                d = self._json_body()
+                if u.path == "/fech/atualizar":
+                    return self._resp(fech_iniciar(d))
+                if u.path == "/fech/parar":
+                    FECH["parar"] = True
+                    return self._resp({"ok": True})
+                if u.path == "/fech/tw":
+                    return self._resp(fech_gravar_tw(d))
+                if u.path == "/fech/abrir":
+                    cfg = fech_cfg()
+                    alvo = {"relatorio": Path(cfg["saida"]) / f"Resumo FSC KE {fech_ano_mes(d)[0]}.html",
+                            "saida": Path(cfg["saida"]), "entrada": Path(cfg["pasta_manual"])}.get(d.get("alvo"))
+                    if alvo is None:
+                        return self._erro("alvo desconhecido")
+                    if alvo.suffix == "":
+                        alvo.mkdir(parents=True, exist_ok=True)
+                    if not alvo.exists():
+                        return self._erro("ainda não existe: " + str(alvo), 404)
+                    abrir_no_sistema(alvo)
+                    return self._resp({"ok": True})
+                return self._erro("nao encontrado", 404)
 
             if u.path.startswith("/sap/"):
                 if ex is None:
@@ -705,6 +869,25 @@ PAGINA = r'''<!doctype html>
   .linha-bts .dica{font-size:12.5px;color:var(--suave)}
   .nota{background:#fff6e6;border:1px solid #f3dcb0;color:#7a4b0c;border-radius:10px;padding:9px 13px;font-size:13px;line-height:1.5}
   .cartao pre.log-sap{max-height:240px}
+  /* fechamento do mês */
+  .sit{overflow-x:auto}
+  .sit table{font-size:13px;min-width:720px}
+  .sit th,.sit td{padding:7px 8px;border-bottom:1px solid var(--v100);text-align:center;white-space:nowrap}
+  .sit th{color:#fff;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+  .sit td.u{text-align:left}
+  .sit td.u b{display:block;font-size:13.5px}
+  .sit td.u span{color:var(--suave);font-size:12px}
+  .sit .ok{color:var(--v700)}
+  .sit .ok::before{content:"✓ ";font-weight:800}
+  .sit .falta{color:var(--erro);font-weight:600}
+  .sit input.tw{width:74px;padding:4px 6px;border:1px solid var(--borda);border-radius:7px;font:inherit;text-align:right}
+  .sit input.tw.vazio{border-color:#efc6be;background:#fdf5f3}
+  .faltam{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px;font-size:12.5px}
+  .faltam span{border:1px solid var(--borda);border-radius:99px;padding:3px 10px;background:#fff}
+  .faltam span.f{background:#fbeae7;color:var(--erro);border-color:#efc6be}
+  .faltam span.k{background:var(--v100);color:var(--v800);border-color:var(--v200)}
+  .bi-drop{border:2px dashed var(--v200);border-radius:12px;padding:14px;text-align:center;color:var(--suave);cursor:pointer;font-size:13.5px}
+  .bi-drop.sobre,.bi-drop:hover{border-color:var(--v600);background:var(--v50)}
   select.campo{font:inherit;padding:6px 10px;border-radius:9px;border:1px solid var(--borda);background:#fff;color:var(--texto)}
 
   @media (max-width:760px){
@@ -729,6 +912,9 @@ PAGINA = r'''<!doctype html>
 
 <div class="corpo">
   <nav id="lateral">
+    <button data-pagina="fechamento">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/></svg>Fechamento do mês
+    </button>
     <button data-pagina="extrair">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M12 17v5M9 19l3 3 3-3"/></svg>Extrair SAP
     </button>
@@ -785,6 +971,55 @@ PAGINA = r'''<!doctype html>
         <pre id="log"></pre>
       </details>
       <input type="file" id="arquivo" multiple accept=".xlsx,.xlsm,.txt" hidden>
+    </section>
+
+    <!-- FECHAMENTO DO MES -->
+    <section id="p-fech" class="pagina" hidden>
+      <h2>Fechamento do mês</h2>
+      <p class="sub">Escolha o mês e clique em <b>Atualizar mês</b>. O robô baixa MB51, ZPP12 e ZS69 de todos os centros (pula o que já foi baixado), o sistema importa tudo no banco e gera o Resumo FSC KE em HTML com as abas Movs, Resumo, Consolidação MP e Conferências.</p>
+      <div class="centros" id="fTopo"></div>
+      <div class="cartao">
+        <h3 class="tit-sel"><span class="n">1</span>Mês</h3>
+        <div class="ano"><button id="fAnoMenos" aria-label="Ano anterior">‹</button><strong id="fAno"></strong><button id="fAnoMais" aria-label="Próximo ano">›</button></div>
+        <div class="sel meses" id="fMeses"></div>
+      </div>
+      <div class="cartao">
+        <h3 class="tit-sel"><span class="n">2</span><span id="fTitSit">O que já chegou</span>
+          <span class="acoes"><button class="link" id="fRecarregar">↻ Recarregar</button></span></h3>
+        <div class="faltam" id="fFaltam"></div>
+        <div class="sit" id="fSit"><div class="vazio-p">Lendo o banco…</div></div>
+        <div class="linha-bts">
+          <button class="mini" id="fSalvarTw">Salvar Total Waste</button>
+          <span class="dica">O Total Waste (%) vem da Controladoria: digite na coluna TW e salve. Ele entra no próximo Resumo.</span>
+        </div>
+      </div>
+      <div class="cartao">
+        <h3 class="tit-sel"><span class="n">3</span>Export do BI (manual)</h3>
+        <div class="bi-drop" id="fBiDrop" tabindex="0" role="button">Solte aqui o export do BI do mês (xlsx) ou clique para escolher.<br><small id="fBiPasta"></small></div>
+        <input type="file" id="fBiArq" accept=".xlsx,.xls,.txt" multiple hidden>
+        <div class="meta" id="fBiMsg" style="margin:8px 0 0"></div>
+      </div>
+      <div class="cartao rodape-sap">
+        <div class="qtd" id="fQtd"></div>
+        <div class="opts">
+          <label><input type="checkbox" id="fRefazer"> Baixar de novo o que já existe</label>
+          <label><input type="checkbox" id="fSimular"> Só simular o SAP</label>
+        </div>
+        <button class="mini" id="fRecalcular" title="Não usa o SAP: importa o que já está nas pastas e gera o Resumo">Só recalcular</button>
+        <button class="btn" id="fAtualizar">Atualizar mês</button>
+      </div>
+      <div class="cartao" id="fAndamento" hidden>
+        <h3 class="tit-sel">Andamento</h3>
+        <div class="meta" id="fEtapa"></div>
+        <div id="fResultado"></div>
+        <div class="linha-bts">
+          <button class="mini cheio" id="fAbrirRel" hidden>Abrir Resumo HTML</button>
+          <button class="mini" id="fAbrirSaida">Abrir pasta dos relatórios</button>
+          <button class="mini" id="fAbrirEntrada">Abrir pasta de entrada</button>
+        </div>
+        <details style="max-width:none;margin:12px 0 0" open><summary>Registro</summary><pre class="log-sap" id="fLog"></pre></details>
+      </div>
+      <p class="nota">Antes de atualizar: SAP Logon aberto e logado no PROD, uma sessão só, e não use o SAP enquanto o robô trabalha. Se a sessão cair, o robô para sozinho e o Resumo é gerado com o que já chegou. É só clicar de novo depois: ele continua de onde parou.</p>
     </section>
 
     <!-- EXTRAIR SAP -->
@@ -1279,16 +1514,173 @@ $("#p-relatorio").addEventListener("click", async e => {
 });
 $("#relAno").onchange = relDesenhar;
 
+/* ---------- fechamento do mês ---------- */
+const FX = {info: null, ano: null, mes: null, timer: null, rodando: false, tw: {}};
+const NOMES_FONTE = {"MB51": "MB51", "ZPP12 ini": "ZPP12 inicial", "ZPP12 fim": "ZPP12 final", "ZS69": "ZS69", "BI": "BI", "TW": "TW (%)"};
+
+async function fCarregar() {
+  try {
+    const q = FX.ano ? `?ano=${FX.ano}&mes=${FX.mes}` : "";
+    FX.info = await api("/fech/info" + q);
+  } catch (e) {
+    $("#fSit").innerHTML = '<div class="vazio-p falha">Não consegui ler o banco: ' + esc(e.message) + '</div>';
+    return;
+  }
+  const I = FX.info;
+  if (!FX.ano) { FX.ano = I.ano; FX.mes = I.mes; }
+  $("#fTopo").innerHTML = 'Banco <b>' + esc(I.banco) + '</b> · Resumo em <b>' + esc(I.saida) + '</b>' +
+    (I.relatorio ? ` · último gerado em ${esc(I.relatorio_quando)}` : "") +
+    (I.sap_ok ? "" : ' · <span class="falha">robô do SAP indisponível: ' + esc(I.sap_erro) + '</span>');
+  $("#fBiPasta").textContent = "Vai para " + I.pasta_manual;
+  fDesenhar();
+  fAcompanhar();
+}
+
+function fDesenhar() {
+  const I = FX.info, S = I.situacao, mesTxt = MESES_C[FX.mes - 1] + "/" + FX.ano;
+  $("#fAno").textContent = FX.ano;
+  $("#fMeses").innerHTML = MESES_C.map((m, i) =>
+    `<button class="op${FX.mes === i + 1 ? " on" : ""}" data-f-mes="${i + 1}" aria-pressed="${FX.mes === i + 1}">${m}</button>`).join("");
+  $("#fTitSit").textContent = "O que já chegou de " + mesTxt;
+  const nf = Object.values(S.faltam).reduce((a, b) => a + b, 0);
+  $("#fFaltam").innerHTML = nf
+    ? S.fontes.filter(f => S.faltam[f]).map(f => `<span class="f">${esc(NOMES_FONTE[f])}: falta em ${S.faltam[f]} unidade(s)</span>`).join("")
+    : '<span class="k">✓ Tudo chegou para ' + esc(mesTxt) + '</span>';
+  $("#fSit").innerHTML = '<table><thead><tr><th style="text-align:left">Unidade</th>' +
+    S.fontes.map(f => `<th>${esc(NOMES_FONTE[f])}</th>`).join("") + '</tr></thead><tbody>' +
+    S.unidades.map(u => '<tr><td class="u"><b>' + esc(u.codigo) + '</b><span>' + esc(u.nome) + '</span></td>' +
+      S.fontes.map(f => {
+        const c = u.fontes[f];
+        if (f === "TW") {
+          const v = FX.tw[u.codigo] ?? (c.valor ?? "");
+          return `<td><input class="tw${v === "" ? " vazio" : ""}" data-tw="${esc(u.codigo)}" inputmode="decimal" value="${esc(String(v).replace(".", ","))}" aria-label="Total Waste ${esc(u.codigo)}"></td>`;
+        }
+        return `<td class="${c.ok ? "ok" : "falta"}">${esc(c.texto)}</td>`;
+      }).join("") + '</tr>').join("") + '</tbody></table>';
+  $("#fQtd").innerHTML = `<b>${esc(mesTxt)}</b> · ${S.unidades.length} unidade(s)`;
+  fBotoes();
+}
+
+function fBotoes() {
+  const b = $("#fAtualizar"), r = $("#fRecalcular");
+  b.textContent = FX.rodando ? "Parar" : "Atualizar mês";
+  b.className = "btn" + (FX.rodando ? " parar" : "");
+  b.disabled = !FX.rodando && FX.info && !FX.info.sap_ok && !$("#fSimular").checked;
+  r.disabled = FX.rodando;
+}
+
+async function fAtualizar(sap) {
+  if (FX.rodando) { await post("/fech/parar"); $("#fAtualizar").disabled = true; $("#fAtualizar").textContent = "Parando…"; return; }
+  const mesTxt = MESES_C[FX.mes - 1] + "/" + FX.ano, sim = $("#fSimular").checked;
+  if (sap && !sim && !confirm(`Atualizar ${mesTxt}?\n\nO robô vai usar o SAP para baixar MB51, ZPP12 e ZS69 de todos os centros. Depois o sistema importa e gera o Resumo HTML.`)) return;
+  try {
+    const r = await post("/fech/atualizar", {ano: FX.ano, mes: FX.mes, sap, refazer: $("#fRefazer").checked, simular: sim});
+    if (!r.ok) { alert(r.erro || "Não consegui iniciar."); return; }
+  } catch (e) { alert(e.message); return; }
+  $("#fAndamento").hidden = false;
+  $("#fAndamento").scrollIntoView({behavior: "smooth", block: "nearest"});
+  fAcompanhar();
+}
+
+function fAcompanhar() {
+  clearInterval(FX.timer);
+  const passo = async () => {
+    let s;
+    try { s = await api("/fech/status"); } catch (e) { return; }
+    const estava = FX.rodando;
+    FX.rodando = s.rodando;
+    fBotoes();
+    if (!s.rodando && !s.log.length) { clearInterval(FX.timer); return; }
+    $("#fAndamento").hidden = false;
+    const mesTxt = s.mes ? MESES_C[s.mes - 1] + "/" + s.ano : "";
+    $("#fEtapa").innerHTML = s.rodando
+      ? `<div class="linha-bts" style="margin:0"><div class="spin" style="width:22px;height:22px;border-width:3px;margin:0"></div><b>${esc(mesTxt)} · ${esc(s.etapa)}</b></div>`
+      : `${esc(mesTxt)} · ${esc(s.etapa)} às ${esc(s.fim || "")}${s.sap ? "" : " (sem SAP)"}`;
+    let h = "";
+    if (!s.rodando && s.res) {
+      const R = s.res, e = R.extracao || {};
+      if (R.interrompido) h += `<div class="erros-sap"><div><b>O robô parou</b> — ${esc(R.interrompido)}. O Resumo foi gerado com o que já tinha chegado; clique em Atualizar mês de novo para continuar.</div></div>`;
+      if (s.sap) h += `<div class="contagem"><span class="c-ok">✓ ${e["OK"] || 0} ${R.simulado ? "simulados (nada gravado)" : "baixados"}</span><span>${e["JÁ EXISTIA"] || 0} já existiam</span><span class="c-sd">${e["SEM DADOS"] || 0} sem dados</span><span class="c-er">${e["ERRO"] || 0} erros</span></div>`;
+      if (R.relatorio) h += `<div class="ok-titulo" style="justify-content:flex-start;margin:12px 0 4px">✓ Resumo gerado</div><div class="meta">${esc(R.conferencias || "")}. Veja a aba Conferências do HTML.</div>`;
+    }
+    if (!s.rodando && s.erro) h += `<div class="erros-sap"><div><b>Erro</b> — ${esc(s.erro)}</div></div>`;
+    $("#fResultado").innerHTML = h;
+    $("#fAbrirRel").hidden = !(s.res && s.res.relatorio);
+    const lg = $("#fLog"); lg.textContent = s.log.join("\n"); lg.scrollTop = lg.scrollHeight;
+    if (!s.rodando) { clearInterval(FX.timer); if (estava) fCarregar(); }
+  };
+  passo(); FX.timer = setInterval(passo, 1000);
+}
+
+async function fSalvarTw() {
+  const valores = {};
+  document.querySelectorAll("#fSit input[data-tw]").forEach(i => {
+    const v = i.value.trim().replace(",", ".");
+    const antes = FX.info.situacao.unidades.find(u => u.codigo === i.dataset.tw).fontes.TW.valor;
+    if (v === "" && antes == null) return;
+    if (v !== "" && antes != null && Math.abs(+v - antes) < 1e-9) return;
+    valores[i.dataset.tw] = v;
+  });
+  if (!Object.keys(valores).length) { alert("Nada mudou no Total Waste."); return; }
+  try {
+    const r = await post("/fech/tw", {ano: FX.ano, mes: FX.mes, valores});
+    FX.tw = {};
+    await fCarregar();
+    $("#fBiMsg").textContent = "";
+    alert(`Total Waste salvo (${r.alteradas} unidade(s)). Clique em "Só recalcular" para refletir no Resumo.`);
+  } catch (e) { alert("Não consegui salvar: " + e.message); }
+}
+
+async function fEnviarBi(files) {
+  const msg = $("#fBiMsg");
+  for (const f of files) {
+    msg.textContent = "Enviando " + f.name + "…";
+    try {
+      await api("/fech/upload?name=" + encodeURIComponent(f.name), {method: "POST", body: f});
+      msg.textContent = "✓ " + f.name + " salvo. Clique em \"Só recalcular\" (ou Atualizar mês) para entrar no Resumo.";
+    } catch (e) { msg.textContent = "Não consegui salvar " + f.name + ": " + e.message; return; }
+  }
+}
+
+$("#p-fech").addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.fMes) { FX.mes = +b.dataset.fMes; FX.tw = {}; fCarregar(); return; }
+  if (b.id === "fAnoMenos" && FX.ano > FX.info.anos[0]) { FX.ano--; FX.tw = {}; fCarregar(); }
+  else if (b.id === "fAnoMais" && FX.ano < FX.info.anos[FX.info.anos.length - 1]) { FX.ano++; FX.tw = {}; fCarregar(); }
+  else if (b.id === "fRecarregar") fCarregar();
+  else if (b.id === "fAtualizar") fAtualizar(true);
+  else if (b.id === "fRecalcular") fAtualizar(false);
+  else if (b.id === "fSalvarTw") fSalvarTw();
+  else if (b.id === "fAbrirRel" || b.id === "fAbrirSaida" || b.id === "fAbrirEntrada") {
+    const alvo = {fAbrirRel: "relatorio", fAbrirSaida: "saida", fAbrirEntrada: "entrada"}[b.id];
+    try { await post("/fech/abrir", {alvo, ano: FX.ano, mes: FX.mes}); } catch (err) { alert("Não consegui abrir: " + err.message); }
+  }
+});
+$("#fSit").addEventListener("input", e => {
+  const i = e.target.closest("input[data-tw]");
+  if (i) { FX.tw[i.dataset.tw] = i.value; i.classList.toggle("vazio", !i.value.trim()); }
+});
+$("#fSimular").addEventListener("change", fBotoes);
+const biDrop = $("#fBiDrop"), biArq = $("#fBiArq");
+biDrop.addEventListener("click", () => biArq.click());
+biDrop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); biArq.click(); } });
+biArq.addEventListener("change", () => { fEnviarBi([...biArq.files]); biArq.value = ""; });
+["dragenter", "dragover"].forEach(ev => biDrop.addEventListener(ev, e => { e.preventDefault(); biDrop.classList.add("sobre"); }));
+["dragleave", "drop"].forEach(ev => biDrop.addEventListener(ev, e => { e.preventDefault(); biDrop.classList.remove("sobre"); }));
+biDrop.addEventListener("drop", e => fEnviarBi([...e.dataTransfer.files]));
+
 /* ---------- navegação ---------- */
 function irPara(p) {
   pagina = p;
   document.querySelectorAll("#lateral button").forEach(b => b.classList.toggle("ativo", b.dataset.pagina === p));
-  const sap = p === "extrair", rel = p === "relatorio";
+  const sap = p === "extrair", rel = p === "relatorio", fch = p === "fechamento";
+  $("#p-fech").hidden = !fch;
   $("#p-sap").hidden = !sap;
   $("#p-relatorio").hidden = !rel;
-  $("#p-trabalho").hidden = sap || rel;
+  $("#p-trabalho").hidden = sap || rel || fch;
   $("#p-resumo").hidden = p !== "resumo";
-  if (sap) sapCarregar(); else if (rel) relCarregar(); else { desenhar(); carregarInfo(); }
+  if (fch) fCarregar(); else if (sap) sapCarregar(); else if (rel) relCarregar(); else { desenhar(); carregarInfo(); }
   if (p === "resumo") carregarResumo();
   if (innerWidth < 760) $("#lateral").classList.add("fechado");
 }
@@ -1329,7 +1721,7 @@ try {
 } catch (e) {}
 $("#pastaSaida").addEventListener("change", () => { salvarOpcoes(); carregarInfo(); });
 $("#centro").addEventListener("change", salvarOpcoes);
-irPara("extrair");
+irPara("fechamento");
 </script>
 </body>
 </html>
