@@ -82,10 +82,15 @@ def ler_zs69(caminho: Path, p: Parametros):
     for lin in linhas:
         mc = gr.RE_CENTRO.match(lin.strip())
         if mc:
-            centro, data = mc.group(1).upper(), None
+            # o cabeçalho (com "Centro:") se repete a cada página: só zera a data se o centro mudou
+            if mc.group(1).upper() != centro:
+                centro, data = mc.group(1).upper(), None
             continue
         if "total" in lin.lower():
-            data = None
+            # "Total do Dia" não zera a data: depois de uma quebra de página a mesma data continua sem
+            # ser repetida (5 linhas de BE01 em set/26 se perdiam assim). Só o total do centro zera.
+            if "centro" in lin.lower() or "organiza" in lin.lower():
+                data = None
             continue
         md = gr.RE_DATA.match(lin)
         if md:
@@ -97,9 +102,9 @@ def ler_zs69(caminho: Path, p: Parametros):
         if data is None or not cen:
             continue
         grupo = gr._campo(lin, "Grupo Produto")
-        qtd, un = gr._num_bi(gr._campo(lin, "Qtde OV")), gr._campo(lin, "Un Med OV").upper()
-        if not qtd:
-            qtd, un = gr._num_bi(gr._campo(lin, "Peso Líquido")), gr._campo(lin, "Unid Med").upper()
+        # Peso Líquido embarcado. A "Qtd Ordem" é a quantidade da ORDEM de venda inteira (ex.: 1.800 t numa
+        # carga de 18 t) e não pode ser somada: conferido com o Resumo manual de jun/26 (BE01 ARA = 1.139,010 t).
+        qtd, un = gr._num_bi(gr._campo(lin, "Peso Líquido")), gr._campo(lin, "Unid Med").upper()
         if not grupo or not qtd:
             continue
         fator = ZS69_PARA_TONELADA.get(un)

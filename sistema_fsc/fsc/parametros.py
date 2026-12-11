@@ -44,8 +44,16 @@ def ler_csv(nome: str, pasta: Path | None = None) -> list[dict]:
     if not caminho.exists():
         return []
     with open(caminho, encoding="utf-8-sig", newline="") as f:
-        return [{(k or "").strip(): (v or "").strip() for k, v in linha.items()}
-                for linha in csv.DictReader(f, delimiter=";")]
+        # ';' a mais na observação não quebra a leitura: o excesso volta para a última coluna
+        out = []
+        for linha in csv.DictReader(f, delimiter=";", restkey="_resto"):
+            resto = linha.pop("_resto", None)
+            d = {(k or "").strip(): (v or "").strip() for k, v in linha.items()}
+            if resto and d:
+                ult = list(d)[-1]
+                d[ult] = "; ".join([d[ult]] + [str(x).strip() for x in resto])
+            out.append(d)
+        return out
 
 
 def _num(v):
@@ -79,6 +87,7 @@ class Parametros:
     tipos_cert: dict = field(default_factory=dict)        # norm(tipo_cert) -> (grupo, certificado, ordem)
     tmvs: dict = field(default_factory=dict)              # tmv -> linha do tmvs_ke.csv (só aprovadas)
     zs69: dict = field(default_factory=dict)              # grupo -> (linha, certificado) (só as preenchidas)
+    zs69_proposta: set = field(default_factory=set)       # grupos ainda em proposta (usados, mas com aviso)
     tw: dict = field(default_factory=dict)                # (unidade, ano, mes) -> (refugo %, fonte)
     hash: str = ""
 
@@ -174,9 +183,11 @@ def carregar(pasta: Path | None = None) -> Parametros:
             p.tipos_cert[norm(r["tipo_cert"])] = (r.get("grupo") or r["tipo_cert"], cert, int(_num(r.get("ordem")) or 50))
     p.tmvs = dict(regras.aprovadas(pasta / "tmvs_ke.csv"))
     for r in ler_csv("zs69_grupos.csv", pasta):
-        if r.get("grupo") and r.get("linha_faturamento") and r.get("status", "").lower() == "aprovado":
+        if r.get("grupo") and r.get("linha_faturamento") and r.get("status", "").lower() in ("aprovado", "proposta"):
             cert = {"S": True, "N": False}.get(r.get("certificado", "").upper()[:1])
             p.zs69[r["grupo"].upper()] = (r["linha_faturamento"], cert)
+            if r.get("status", "").lower() == "proposta":
+                p.zs69_proposta.add(r["grupo"].upper())
     for r in ler_csv("total_waste.csv", pasta):
         a, m, v = _num(r.get("ano")), _num(r.get("mes")), _num(r.get("refugo_pct"))
         if r.get("unidade") and a and m and v is not None:

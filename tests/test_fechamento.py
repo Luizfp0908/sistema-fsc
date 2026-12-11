@@ -45,14 +45,19 @@ def zppr_txt(caminho: Path, linhas):
 def zs69_txt(caminho: Path, itens):
     linhas = ["Relatório de Embarques Realizados", "Centro: BE01"]
     for data, grupo, qtd, un in itens:
+        if qtd is None:                         # quebra de página: o cabeçalho se repete
+            linhas.append(grupo)
+            continue
         lin = [" "] * 230
         def pos(a, texto):
             for i, ch in enumerate(texto):
                 lin[a + i] = ch
-        pos(0, f"{data} 10:00:00")
+        pos(0, f"{data} 10:00:00" if data else "           11:00:00")
         pos(113, grupo)
-        pos(197, f"{qtd:>14}")
-        pos(212, un)
+        pos(158, f"{qtd:>13}")          # Peso Líquido (o que vale)
+        pos(186, un)
+        pos(197, f"{'1.800,000':>14}")  # Qtd Ordem: quantidade da ordem inteira, não pode somar
+        pos(212, "TO")
         linhas.append("".join(lin).rstrip())
     linhas.append("Total geral")
     caminho.write_text("\n".join(linhas), encoding="latin-1")
@@ -94,6 +99,8 @@ def cenario(tmp_path):
                                                             ("B-LLO100220", LOTE_NC, "5,000")])
     zs69_txt(ent / "01 - Faturamento SAP BE01 Jan26.txt", [("15.01.2026", "APA", "12,500", "TO"),
                                                            ("16.01.2026", "BET", "2,000", "TO"),
+                                                           ("16.01.2026", "Centro: BE01", None, None),
+                                                           ("", "APA", "1,000", "TO"),       # continua o dia 16
                                                            ("17.01.2026", "APA", "300", "UN")])
     bi_xlsx(ent / "Volume Faturado jan26.xlsx", [("KE Betim", 1, "Caixas", 30.0, 20.0),
                                                  ("KE Betim", 1, "Chapas", 4.0, 1.0),
@@ -172,8 +179,8 @@ def test_resumo_consolidacao_e_conferencias(cenario):
     assert linha(u, "Consumo de MP não certificada")[jan] == -5.0
     assert linha(u, "Faturamento certificado (chapas e embalagens)")[jan] == 21.0   # S: 20 caixas + 1 chapas
     assert linha(u, "Faturamento não certificado (opcional)")[jan] == 34.0          # N, sem o refile
-    assert linha(u, "Faturamento certificado (outros)")[jan] == 12.5                # ZS69 APA aprovado
-    assert linha(u, "Faturamento total")[jan] == 67.5
+    assert linha(u, "Faturamento certificado (outros)")[jan] == 13.5                # ZS69 APA (12,5 + 1,0 depois da quebra de página)
+    assert linha(u, "Faturamento total")[jan] == 68.5
     assert linha(u, "Refugo total (%)")[jan] == pytest.approx(13.14)
     assert linha(u, "Fator de conversão global")[jan] == pytest.approx(0.8686)
     assert linha(u, "Recebimento de matéria-prima certificada")[1] is None          # fevereiro: sem dado ≠ zero

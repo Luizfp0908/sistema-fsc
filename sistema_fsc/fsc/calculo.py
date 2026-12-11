@@ -161,6 +161,7 @@ def calcular(con, p: Parametros, ano: int) -> Resultado:
         # --- Faturamento -------------------------------------------------------------------------
         fat = defaultdict(lambda: [0.0] * 12)              # chave -> meses
         sem_regra_zs69 = defaultdict(float)
+        zs69_proposta = defaultdict(float)
         for r in con.execute("SELECT fonte, secao, item, certificado, mes, SUM(toneladas) t FROM faturamento "
                              "WHERE unidade = ? AND ano = ? GROUP BY fonte, secao, item, certificado, mes",
                              (cod, ano)):
@@ -174,6 +175,8 @@ def calcular(con, p: Parametros, ano: int) -> Resultado:
                 else:
                     fat["bi_sem_atrib"][m] += r["t"]
             else:
+                if (r["item"] or "").upper() in p.zs69_proposta:
+                    zs69_proposta[r["item"]] += r["t"]
                 if r["certificado"] == 1:
                     fat["zs_cert"][m] += r["t"]
                 elif r["certificado"] == 0:
@@ -183,6 +186,9 @@ def calcular(con, p: Parametros, ano: int) -> Resultado:
         for g, t in sem_regra_zs69.items():
             excecao("EXCEÇÃO", "ZS69 sem regra", f"grupo {g} da ZS69 sem linha definida em parametros/zs69_grupos.csv "
                     "(fica fora do Faturamento certificado)", cod, t=t)
+        for g, t in zs69_proposta.items():
+            excecao("ATENÇÃO", "ZS69 regra em proposta", f"grupo {g} da ZS69 usa regra ainda em proposta "
+                    "(parametros/zs69_grupos.csv), confirmar com o gestor", cod, t=t)
         if any(abs(v) > 0.0005 for v in fat["bi_sem_atrib"]):
             excecao("ATENÇÃO", "BI sem certificação", "faturamento do BI na coluna '#' (certificação não atribuída) "
                     "fora do Resumo", cod, t=sum(fat["bi_sem_atrib"]))

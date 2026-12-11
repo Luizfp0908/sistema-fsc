@@ -1,6 +1,6 @@
 grupo;linha_faturamento;certificado;status;observacao
-ARA;;;A confirmar;Grupo de produto da ZS69 (config do robô). Defina a linha da aba Faturamento e se é certificado (S/N)
-A-N;;;A confirmar;
-BET;;;A confirmar;
-APA;;;A confirmar;
-IXA;;;A confirmar;
+ARA;Aparas Próprias KE (Refile KE);S;Proposta;Deduzido do Resumo manual jun/26 (BE01 1.139,010 t, JUN2 957,345 t)
+IXA;Caixas Desclassificadas;S;Proposta;Deduzido do Resumo manual jun/26 (BE01 8,090 t)
+APA;Chapas Desclassificadas;S;Proposta;Deduzido do Resumo manual jun/26 (ITA1 77,870 t)
+A-N;PSA-N;S;Proposta;Deduzido do Resumo manual jun/26 (FST1 1,365 t, ITA1 5,180 t)
+BET;Tubetes Usados;N;Proposta;Deduzido do Resumo manual jun/26 (BE01 19,031 t), não certificado
