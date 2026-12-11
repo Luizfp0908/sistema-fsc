@@ -1,0 +1,6 @@
+{
+  "_leia": "Pastas onde o fechamento procura os arquivos (MB51, ZPP12, ZS69, export do BI). Pode ter subpastas. Barra invertida dupla no Windows.",
+  "pastas_entrada": ["C:\\FSC\\extracoes\\KE", "C:\\FSC\\entrada"],
+  "banco": "C:\\FSC\\fsc.db",
+  "saida": "C:\\FSC\\relatorios"
+}

@@ -6,3 +6,6 @@ extracoes/
 *.log
 log_extracao*.csv
 ~$*
+sistema_fsc/dados/
+sistema_fsc/relatorios/
+*.db

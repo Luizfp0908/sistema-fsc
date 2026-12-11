@@ -101,6 +101,7 @@ def ler_movs(caminho, ano, acc, avisos, vistos):
         wb.close()
         return 0
     n = 0
+    subtotais = [0]
     for r in linhas:
         if r is None or all(c is None for c in r):
             continue
@@ -120,6 +121,13 @@ def ler_movs(caminho, ano, acc, avisos, vistos):
         if not m and isinstance(data, (dt.date, dt.datetime)):
             m = data.month
         q = numero(r[i_qtd])
+        # O export da MB51 traz linhas de SUBTOTAL (por material e por TMv): sem documento e sem lote.
+        # Elas repetem a soma das linhas de cima e, se entrarem, a tonelagem sai 3x maior.
+        sem_doc = i_doc is None or r[i_doc] in (None, "")
+        sem_lote = i_lote is None or r[i_lote] in (None, "")
+        if sem_doc and sem_lote:
+            subtotais[0] += 1
+            continue
         # a mesma linha pode estar no export da MB51 e na planilha Movs: conta uma vez so
         if i_doc is not None and r[i_doc]:
             chave = (cen, t, str(r[i_doc]), mat, str(r[i_lote]) if i_lote is not None else "", round(q, 6))
@@ -140,6 +148,8 @@ def ler_movs(caminho, ano, acc, avisos, vistos):
         d["por_centro"][cen] += q
         n += 1
     wb.close()
+    if subtotais[0]:
+        avisos.append(f"{caminho.name}: {subtotais[0]} linha(s) de subtotal do export ignoradas")
     return n
 
 

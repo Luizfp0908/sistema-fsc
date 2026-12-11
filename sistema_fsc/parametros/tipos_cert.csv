@@ -1,0 +1,8 @@
+tipo_cert;grupo;certificado;ordem;observacao
+NA;Não certificado;N;0;Máquina sem certificação FSC (tabela de máquinas)
+FSC MISTO 70%;FSC Misto 70%;S;1;
+FSC MISTO 80%;FSC Misto 80%;S;2;
+FSC MISTO 88%;FSC Misto 88%;S;3;
+FSC MISTO 90%;FSC Misto 90%;S;4;
+CRÉDITO MISTO;FSC Crédito Misto;S;5;A confirmar: máquinas 7 e 9 (Monte Alegre)
+FSC RECICLADO 100%;FSC Reciclado 100%;S;6;Máquina 29 (Paulínia PL02)

@@ -130,3 +130,37 @@ As regras de TMv e os codigos de centro sairam do codigo e foram para a pasta "p
                                    aprovada sai no Resumo como "EXCEÇÃO ... TMv sem regra aprovada".
   parametros\centros_apelidos.csv  codigo da MB51 -> unidade do Resumo (IT01->ITA1, FS01->FST1, RV01->RD01).
 Para mudar uma regra: edite a linha no Excel, salve como CSV (separado por ponto e virgula) e rode de novo.
+
+
+7. FECHAMENTO COM BANCO (SQLite) E RESUMO EM HTML (dez/2026)
+------------------------------------------------------------
+Duplo clique em "Gerar Resumo HTML.bat" (pede o ano). Ele:
+  1) procura os arquivos nas pastas de config_fechamento.json ("pastas_entrada"; padrao
+     C:\FSC\extracoes\KE e C:\FSC\entrada, com subpastas) e reconhece cada um pelo conteudo:
+     MB51 (.xlsx do robo ou export direto), ZPP12 (.txt), ZS69 (.txt), export do BI (.xlsx);
+  2) grava tudo no banco C:\FSC\fsc.db com o SHA-256 de cada arquivo (importar de novo nao duplica;
+     ZPP12 refeita do mesmo centro/mes substitui a anterior; BI/ZS69 novos substituem os meses que trazem);
+  3) gera C:\FSC\relatorios\Resumo FSC KE <ano>.html e abre no navegador.
+Linha de comando: python fechamento.py tudo --ano 2026 [PASTA ...]   (ou: importar / relatorio)
+
+Abas do HTML:
+  Movs por unidade  TMv x mes (Jan..Dez + Total), agrupado por Tipo Cert; clique na TMv para ver os
+                    grupos de material (B-EKL, B-LLO...)
+  Resumo            os 15 indicadores da aba Resumo da planilha, mais a conferencia de disponibilidade
+  Consolidacao MP   estoque inicial + TMvs do mes - estoque final, por grupo (tem que dar zero)
+  Conferencias      EXCECAO (resolver antes de publicar) / ATENCAO (dado faltando ou regra aplicada)
+  Arquivos          de onde veio cada numero (arquivo, linhas, SHA-256) e a versao dos parametros
+
+Regras importantes:
+  - Linhas de SUBTOTAL do export da MB51 (sem documento e sem lote) sao ignoradas.
+  - O mes da linha da MB51 e o mes da extracao (o robo filtra pela data de LANCAMENTO). A coluna
+    "Data de entrada" do layout e a data de digitacao: um lancamento de 30/11 digitado em 01/12 fica
+    em novembro, que e o que casa com o estoque da ZPP12 de 30/11.
+  - Certificado / nao certificado: Tipo Cert pela tabela de maquinas (parametros/maquinas_papel.csv
+    + tipos_cert.csv). Lote fora da tabela (ex.: MN6L..., terceiros) = NAO certificado + aviso.
+  - Parametros em parametros/*.csv (abrir no Excel, separador ;):
+      tmvs_ke.csv        regra de cada TMv (so status "Aprovado" vale; TMv sem regra = EXCECAO)
+      unidades_ke.csv    unidades do Resumo e vigencia (PL01 so ate 2025)
+      centros_apelidos   FS01->FST1, IT01->ITA1, RV01->RD01, JT01->JU01, JD01->JUN2
+      zs69_grupos.csv    grupo da ZS69 -> linha do Faturamento "Outros" (preencher e marcar Aprovado)
+      total_waste.csv    refugo (%) por unidade e mes (Controladoria)
