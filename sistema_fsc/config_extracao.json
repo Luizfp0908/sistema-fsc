@@ -19,14 +19,14 @@
       "FS01",
       "GO01",
       "HZ01",
-      "ITA1",
+      "IT01",
       "JD01",
       "JT01",
       "MN01",
       "MU01",
       "PC01",
       "PI01",
-      "RD01",
+      "RV01",
       "RN01",
       "SL01",
       "SZ01"
@@ -36,14 +36,14 @@
       "FS01": "Feira de Santana",
       "GO01": "Goiana",
       "HZ01": "Horizonte",
-      "ITA1": "Itajaí",
+      "IT01": "Itajaí",
       "JD01": "Jundiaí DI",
       "JT01": "Jundiaí TP",
       "MN01": "Manaus",
       "MU01": "Manaus II",
       "PC01": "Piracicaba II (Figueira)",
       "PI01": "Piracicaba",
-      "RD01": "Rio Verde",
+      "RV01": "Rio Verde",
       "RN01": "Rio Negro",
       "SL01": "São Leopoldo",
       "SZ01": "Suzano"
@@ -273,7 +273,7 @@
         ]
       }
     },
-    "_centros": "Feira de Santana = FS01 (código do SAP, Luiz 11/12). Jundiaí = JT01 (TP) e JD01 (DI) — JU01/JUN2 do manual antigo não existem no SAP. PL01 (Paulínia) foi desativado."
+    "_centros": "Feira de Santana = FS01, Itajaí = IT01, Rio Verde = RV01 (códigos do SAP, Luiz 11/12). Jundiaí = JT01 (TP) e JD01 (DI) — JU01/JUN2 do manual antigo não existem no SAP. PL01 (Paulínia) foi desativado."
   },
   "KR": {
     "centros": [
