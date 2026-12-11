@@ -5,7 +5,9 @@ Mesmas fórmulas da planilha "Resumo KE" (aba Resumo, linhas 9 a 23 de cada unid
     Estoque inicial do mês m        = posição ZPP12 no fim do mês m-1 (janeiro = 31/12 do ano anterior)
     Recebimento                     = TMvs da aba "Recebimento Insumos" + "Transferências (entradas)"
     Consumo                         = TMvs da aba "Consumo na Produção"
-    Faturamento cert. (chapas/emb.) = BI, peso S;  não certificado = BI, peso N;  outros = ZS69
+    Faturamento cert. (chapas/emb.) = BI, peso S;  não certificado = BI, peso N
+    Faturamento cert. (outros)      = ZS69 certificada + "Papel Certificado" (= -TMvs da aba
+                                      "Transferências (saídas)" com lote certificado pela tabela de máquinas)
     Fator de conversão global       = (100 - Refugo %) / 100
     Consolidação MP                 = estoque inicial + todas as TMvs do mês - estoque final (deve dar 0)
 Certificado / não certificado: Tipo Cert pela tabela de máquinas (2 primeiros dígitos do lote).
@@ -21,6 +23,7 @@ MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "
 TOLERANCIA_T = 0.01            # consolidação acima disso (em t) vira exceção
 ABAS_RECEBIMENTO = ("Recebimento Insumos", "Transferências (entradas)")
 ABA_CONSUMO = "Consumo na Produção"
+ABA_TRANSF_SAIDAS = "Transferências (saídas)"
 SEMPRE_NA_CONSOLIDACAO = ("Consumo na produção (261/262)",)
 
 IND_RESUMO = [
@@ -42,7 +45,7 @@ IND_RESUMO = [
 ]
 FONTE_IND = {
     0: "ZPP12", 1: "ZPP12", 2: "ZPP12", 3: "MB51", 4: "MB51", 5: "MB51", 6: "MB51", 7: "MB51", 8: "MB51",
-    9: "BI", 10: "ZS69", 11: "BI", 12: "BI + ZS69", 13: "Controladoria", 14: "calculado",
+    9: "BI", 10: "ZS69 + MB51 (papel cert. transferido)", 11: "BI", 12: "BI + ZS69", 13: "Controladoria", 14: "calculado",
 }
 SEM_TOTAL = {0, 1, 2, 13, 14}           # linhas sem total anual (estoques e índices)
 
@@ -220,9 +223,12 @@ def calcular(con, p: Parametros, ano: int) -> Resultado:
             cc, cn = soma_aba((ABA_CONSUMO,), True, m), soma_aba((ABA_CONSUMO,), False, m)
             linhas[6][m], linhas[7][m] = cc, cn
             linhas[8][m] = None if cc is None else cc + cn
-            fc, fo, fn = fat_mes("bi_cert", m), fat_mes("zs_cert", m), fat_mes("bi_nc", m)
+            fc, fz, fn = fat_mes("bi_cert", m), fat_mes("zs_cert", m), fat_mes("bi_nc", m)
+            ts = soma_aba((ABA_TRANSF_SAIDAS,), True, m)
+            papel_cert = None if ts is None else -ts          # "Papel Certificado" da aba Faturamento
+            fo = None if fz is None and papel_cert is None else (fz or 0.0) + (papel_cert or 0.0)
             linhas[9][m], linhas[10][m], linhas[11][m] = fc, fo, fn
-            linhas[12][m] = None if fc is None else fc + fo + fn
+            linhas[12][m] = None if fc is None else fc + (fo or 0.0) + (fn or 0.0)
             tw = p.tw.get((cod, ano, m + 1))
             linhas[13][m] = tw[0] if tw else None
             linhas[14][m] = (100 - tw[0]) / 100 if tw and tw[0] > 0 else None

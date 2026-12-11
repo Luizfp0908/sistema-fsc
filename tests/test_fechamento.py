@@ -90,13 +90,15 @@ def cenario(tmp_path):
         ("701", "B-EKL100220", LOTE_70, 1.0, "4900000003", datetime(2026, 1, 25)),
         ("Z99", "B-EKL100220", LOTE_70, 3.0, "4900000004", datetime(2026, 1, 31)),     # TMv sem regra
         ("261", "B-LLO100220", LOTE_NC, -5.0, "4900000005", datetime(2026, 1, 15)),
+        ("303", "B-EKL100220", LOTE_70, -4.0, "4900000007", datetime(2026, 1, 22)),    # papel cert. transferido
+        ("303", "B-LLO100220", LOTE_NC, -1.0, "4900000008", datetime(2026, 1, 22)),    # papel NC: não entra
         ("261", "B-EKL100220", LOTE_70, -2.0, "4900000006", datetime(2026, 2, 1)),     # digitada em 01/02, lançada em janeiro
         ("X11", "B-EKL100220", "", 100.0, "", None),                    # subtotal do export: não pode somar
     ])
     zppr_txt(ent / "12 - Est Pap Klabin BE01 31Dez25.txt", [("B-EKL100220", LOTE_70, "50,000"),
                                                             ("B-LLO100220", LOTE_NC, "10,000")])
-    zppr_txt(ent / "01 - Est Pap Klabin BE01 31Jan26.txt", [("B-EKL100220", LOTE_70, "92,000"),
-                                                            ("B-LLO100220", LOTE_NC, "5,000")])
+    zppr_txt(ent / "01 - Est Pap Klabin BE01 31Jan26.txt", [("B-EKL100220", LOTE_70, "88,000"),
+                                                            ("B-LLO100220", LOTE_NC, "4,000")])
     zs69_txt(ent / "01 - Faturamento SAP BE01 Jan26.txt", [("15.01.2026", "APA", "12,500", "TO"),
                                                            ("16.01.2026", "BET", "2,000", "TO"),
                                                            ("16.01.2026", "Centro: BE01", None, None),
@@ -129,7 +131,7 @@ def test_importa_cada_fonte_e_ignora_subtotal(cenario):
     assert fontes["01 - Faturamento SAP BE01 Jan26.txt"] == ("ZS69", "IMPORTADO")
     assert fontes["Volume Faturado jan26.xlsx"] == ("BI", "IMPORTADO")
     n, soma_x11 = con.execute("SELECT COUNT(*), SUM(CASE WHEN tmv='X11' THEN quantidade END) FROM movimentos").fetchone()
-    assert n == 6 and soma_x11 == 100.0                     # a linha de subtotal ficou fora
+    assert n == 8 and soma_x11 == 100.0                     # a linha de subtotal ficou fora
     # a linha digitada em fevereiro fica em janeiro (mês da extração)
     assert [tuple(r) for r in con.execute("SELECT DISTINCT mes FROM movimentos")] == [(1,)]
     zs = [r for r in rel if r["fonte"] == "ZS69"][0]
@@ -141,7 +143,7 @@ def test_importar_de_novo_nao_duplica(cenario):
     importar.importar(con, [ent], p, avisar=lambda *_: None)
     rel = importar.importar(con, [ent], p, avisar=lambda *_: None)
     assert {r["status"] for r in rel} == {"JÁ IMPORTADO"}
-    assert con.execute("SELECT COUNT(*) FROM movimentos").fetchone()[0] == 6
+    assert con.execute("SELECT COUNT(*) FROM movimentos").fetchone()[0] == 8
 
 
 def test_mesmo_movimento_em_outro_arquivo_nao_soma_duas_vezes(cenario, tmp_path):
@@ -179,12 +181,13 @@ def test_resumo_consolidacao_e_conferencias(cenario):
     assert linha(u, "Consumo de MP não certificada")[jan] == -5.0
     assert linha(u, "Faturamento certificado (chapas e embalagens)")[jan] == 21.0   # S: 20 caixas + 1 chapas
     assert linha(u, "Faturamento não certificado (opcional)")[jan] == 34.0          # N, sem o refile
-    assert linha(u, "Faturamento certificado (outros)")[jan] == 13.5                # ZS69 APA (12,5 + 1,0 depois da quebra de página)
-    assert linha(u, "Faturamento total")[jan] == 68.5
+    # ZS69 APA (12,5 + 1,0 depois da quebra de página) + Papel Certificado (303 cert = 4); o 303 NC não entra
+    assert linha(u, "Faturamento certificado (outros)")[jan] == 17.5
+    assert linha(u, "Faturamento total")[jan] == 72.5
     assert linha(u, "Refugo total (%)")[jan] == pytest.approx(13.14)
     assert linha(u, "Fator de conversão global")[jan] == pytest.approx(0.8686)
     assert linha(u, "Recebimento de matéria-prima certificada")[1] is None          # fevereiro: sem dado ≠ zero
-    # Consolidação: 50 + 100 - 62 + 1 + 3 (sem regra) - 92 = 0 ; NC: 10 - 5 - 5 = 0
+    # Consolidação: 50 + 100 - 62 + 1 + 3 (sem regra) - 4 (303) - 88 = 0 ; NC: 10 - 5 - 1 - 4 = 0
     dif70 = u.consolidacao["FSC Misto 70%"][-1][2][jan]
     difnc = u.consolidacao["Não certificado"][-1][2][jan]
     assert dif70 == pytest.approx(0.0) and difnc == pytest.approx(0.0)
@@ -204,8 +207,8 @@ def test_consolidacao_que_nao_fecha_vira_excecao(cenario, tmp_path):
     importar.importar(con, [ent], p, avisar=lambda *_: None)
     nova = tmp_path / "nova"
     nova.mkdir()
-    zppr_txt(nova / "01 - Est Pap Klabin BE01 31Jan26.txt", [("B-EKL100220", LOTE_70, "90,000"),
-                                                             ("B-LLO100220", LOTE_NC, "5,000")])
+    zppr_txt(nova / "01 - Est Pap Klabin BE01 31Jan26.txt", [("B-EKL100220", LOTE_70, "86,000"),
+                                                             ("B-LLO100220", LOTE_NC, "4,000")])
     importar.importar(con, [nova], p, avisar=lambda *_: None)
     res = calculo.calcular(con, p, ANO)
     exc = [e for e in res.excecoes if e["tipo"] == "Consolidação MP"]

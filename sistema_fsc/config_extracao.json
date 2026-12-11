@@ -206,7 +206,7 @@
         "_incluir_mes_anterior": "Só quando janeiro estiver marcado: baixa também 31/dez do ano anterior (estoque inicial do ano)."
       },
       "ZS69": {
-        "_obs": "Tela 'Relatório de Embarques Realizados'. Campos simples primeiro (o SAP pode exigir obrigatórios antes de abrir uma setinha), depois a seleção múltipla dos grupos. Um arquivo por centro. Org. vendas 1220, data de emissão da NF do mês, grupos ARA/A-N/BET/APA/IXA, Detalhado; 'não convertido'.",
+        "_obs": "Tela 'Relatório de Embarques Realizados'. Campos simples primeiro (o SAP pode exigir obrigatórios antes de abrir uma setinha), depois a seleção múltipla dos grupos. Um arquivo por centro. Org. vendas 0020 e 1220 (as duas juntas, confirmado pelo Luiz em 11/12), data de emissão da NF do mês, grupos ARA/A-N/BET/APA/IXA, Detalhado; 'não convertido'.",
         "tcode": "ZS69",
         "arquivo": "{mm} - Faturamento SAP {centro} {mesabrev}{aa}.txt",
         "_arquivo": "'01 - Faturamento SAP BE01 Jan26.txt'",
@@ -244,6 +244,14 @@
           {
             "acao": "marcar",
             "rotulo": "Detalhado"
+          },
+          {
+            "acao": "multipla",
+            "rotulo": "Organização vendas",
+            "valores": [
+              "0020",
+              "1220"
+            ]
           },
           {
             "acao": "multipla",
