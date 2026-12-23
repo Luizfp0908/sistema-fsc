@@ -167,3 +167,48 @@ def test_mb51_so_com_subtotais(tmp_path, p):
     res = cf.conferir([tmp_path], 2026, 11, CFG, p)
     assert status(res, "BE01", "MB51", "B-*")["status"] == "SÓ SUBTOTAIS"
     assert not res["ok"]
+
+
+def log_robo(caminho: Path, linhas, ts="1798036000000"):
+    """Mesmo formato do log que o robô de console baixa no fim da rodada."""
+    corpo = ["11:21:36  Início", "", "", "transacao;item;status;arquivo;obs"] + [";".join(l) for l in linhas]
+    (caminho / f"log_extracao_console X 2026-11 {ts}.txt").write_text("\r\n".join(corpo), encoding="utf-8")
+
+
+def test_sem_arquivo_mas_robo_registrou_sem_dados(tmp_path, p):
+    d = mes_completo(tmp_path, "BE01")
+    mes_completo(tmp_path, "GO01")
+    (d / "11 - Mov Terc BE01 Nov26.txt").unlink()
+    (d / "xx - Est Pap Terc BE01 30Nov26.txt").unlink()
+    (d / "11 - Faturamento SAP BE01 Nov26.txt").unlink()
+    log_robo(tmp_path, [
+        ("MB51", "BE01 Terc", "SEM DADOS", "11 - Mov Terc BE01 Nov26.txt", "lista só com cabeçalho"),
+        ("ZPP12", "BE01 Terc 30.11.2026", "SEM DADOS", "11 - Est Pap Terc BE01 30Nov26.txt",
+         "Dados não encontrados para a seleção!"),
+        ("ZS69", "BE01", "ERRO", "11 - Faturamento SAP BE01 Nov26.txt", "esperei 30 s"),
+    ])
+    res = cf.conferir([tmp_path], 2026, 11, CFG, p)
+    mb = status(res, "BE01", "MB51", "I-*/T-*")
+    assert mb["status"] == "SEM DADOS" and "robô registrou SEM DADOS" in mb["detalhe"][0]
+    assert status(res, "BE01", "ZPP12", "I-*/T-*")["status"] == "SEM DADOS"
+    assert status(res, "BE01", "ZPP12", "B-*")["status"] == "OK"            # Terc não vira Pap pelo nome
+    zs = status(res, "BE01", "ZS69")
+    assert zs["status"] == "FALTA" and "ERRO" in zs["detalhe"][0]           # só SEM DADOS dispensa o arquivo
+    assert not res["ok"]
+
+
+def test_log_sem_dados_nao_vale_para_outro_mes_teste_ou_se_rodada_seguinte_falhou(tmp_path, p):
+    d = mes_completo(tmp_path, "BE01")
+    mes_completo(tmp_path, "GO01")
+    for n in ("11 - Mov Terc BE01 Nov26.txt", "xx - Est Pap Terc BE01 31Out26.txt", "11 - Mov Terc GO01 Nov26.txt"):
+        (d.parent / n.split()[-2] / n).unlink()
+    log_robo(tmp_path, [
+        ("MB51", "BE01 Terc", "SEM DADOS", "11 - Mov Terc BE01 Nov26.txt", ""),
+        ("ZPP12", "BE01 Terc", "SEM DADOS", "11 - Est Pap Terc BE01 30Nov26.txt", ""),   # Nov, não Out
+        ("MB51", "GO01 Terc", "SEM DADOS", "11 - Mov Terc GO01 Nov26 TESTE 01-03.txt", ""),
+    ], ts="1798036000000")
+    log_robo(tmp_path, [("MB51", "BE01 Terc", "ERRO", "11 - Mov Terc BE01 Nov26.txt", "caiu")], ts="1798039999999")
+    res = cf.conferir([tmp_path], 2026, 11, CFG, p)
+    assert status(res, "BE01", "MB51", "I-*/T-*")["status"] == "FALTA"            # a rodada mais nova deu ERRO
+    assert status(res, "BE01", "ZPP12", "I-*/T-*", "10/2026")["status"] == "FALTA"
+    assert status(res, "GO01", "MB51", "I-*/T-*")["status"] == "FALTA"            # rodada de TESTE não conta

@@ -4,7 +4,8 @@ Para o mês pedido, monta a grade esperada a partir do config_extracao.json (cen
 transações x grupos de material) e confere cada casa:
 
     FALTA         nenhum arquivo para aquele centro/transação/grupo/mês
-    SEM DADOS     o arquivo veio, mas sem nenhuma linha de dado (pode ser normal: centro sem terceiros)
+    SEM DADOS     o arquivo veio, mas sem nenhuma linha de dado (pode ser normal: centro sem terceiros),
+                  ou não há arquivo e o log do robô de console registrou SEM DADOS para aquela casa
     CENTRO ERRADO o centro dentro do arquivo não é o do nome do arquivo
     TOTAL DIFERE  a soma das linhas não bate com o total do rodapé do próprio SAP
     REPETIDO      dois arquivos diferentes para a mesma casa
@@ -67,11 +68,11 @@ def _grupo_dos_materiais(materiais) -> str:
 
 
 def _grupo_do_nome(nome: str) -> str:
-    for palavra in re.findall(r"[A-Za-z]+", nome):
-        g = GRUPO_DO_ROTULO.get(palavra.upper())
-        if g:
-            return g
-    return ""
+    # "Est Pap Terc" é terceiros: TERC vence PAP/KLABIN
+    palavras = {w.upper() for w in re.findall(r"[A-Za-z]+", nome)}
+    if "TERC" in palavras:
+        return "IT"
+    return "B" if palavras & {"PAP", "KLABIN"} else ""
 
 
 def _ler_mb51(lido: Lido, regs):
@@ -190,6 +191,50 @@ def _fmt(v):
     return f"{v:,.3f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def ler_logs_robo(pastas, p: Parametros) -> dict:
+    """Lê os 'log_extracao_console ... .txt' do robô de console (mesmas pastas dos arquivos).
+
+    Quando o SAP responde "Dados não encontrados", o robô não grava TXT e só registra SEM DADOS no log.
+    Devolve {(centro, transacao, grupo, ano, mes): (status, obs, nome_do_log)} com o ÚLTIMO status de
+    cada casa (logs em ordem de horário). Rodadas de TESTE (só alguns dias) não contam.
+    """
+    logs = []
+    for pasta in pastas:
+        pasta = Path(pasta)
+        if pasta.is_dir():
+            logs += [x for x in pasta.rglob("*") if x.is_file() and x.suffix.lower() == ".txt"
+                     and x.name.lower().startswith("log_extracao")]
+    ordem = lambda x: (int(m.group(1)) if (m := re.search(r"(\d{12,})", x.stem)) else 0, x.stat().st_mtime)
+    out = {}
+    for log in sorted(logs, key=ordem):
+        try:
+            linhas = gm.ler_texto(log).splitlines()
+        except Exception:                                      # noqa: BLE001
+            continue
+        try:
+            ini = next(i for i, l in enumerate(linhas) if l.strip().lower().startswith("transacao;item;status"))
+        except StopIteration:
+            continue
+        for l in linhas[ini + 1:]:
+            partes = l.strip().split(";", 4)
+            if len(partes) < 4:
+                continue
+            tc, _item, status, arquivo = (x.strip() for x in partes[:4])
+            obs = partes[4].strip() if len(partes) > 4 else ""
+            if tc not in ("MB51", "ZPP12", "ZS69") or not arquivo or re.search(r"\bTESTE\b", arquivo, re.I):
+                continue
+            stem = Path(arquivo).stem
+            centro = imp.centro_do_nome(arquivo, p)
+            m, a = gm.mes_ano_do_nome(stem)
+            if a and a < 100:
+                a += 2000
+            grupo = "" if tc == "ZS69" else _grupo_do_nome(stem)
+            if not centro or not a:
+                continue
+            out[(p.unidade_do_centro(centro), tc, grupo, a, m)] = (status.upper(), obs, log.name)
+    return out
+
+
 def conferir(pastas, ano: int, mes: int, cfg: dict, p: Parametros, trilha: str = "KE") -> dict:
     """Devolve {'itens': [...], 'nao_esperados': [...], 'contagem': {status: n}, 'ok': bool}."""
     unid = p.unidade_do_centro
@@ -197,6 +242,7 @@ def conferir(pastas, ano: int, mes: int, cfg: dict, p: Parametros, trilha: str =
     casas = defaultdict(list)
     nao_esperados = []
     grade = esperado(cfg, ano, mes, trilha)
+    logs_robo = ler_logs_robo(pastas, p)
     chaves = {(unid(c), tc, g, a, m) for c, tc, g, a, m in grade}
     for l in lidos:
         if not l.fonte:
@@ -215,8 +261,14 @@ def conferir(pastas, ano: int, mes: int, cfg: dict, p: Parametros, trilha: str =
         item = {"centro": centro, "transacao": tc, "grupo": ROTULO_DO_GRUPO.get(g, g), "periodo": f"{m:02d}/{a}",
                 "status": "OK", "arquivo": "", "linhas": 0, "total": None, "detalhe": []}
         if not achados:
-            item["status"] = "FALTA"
-            item["detalhe"].append("nenhum arquivo encontrado")
+            reg = logs_robo.get(k)
+            if reg and reg[0] == "SEM DADOS":
+                item["status"] = "SEM DADOS"
+                item["detalhe"].append(f"sem arquivo, mas o robô registrou SEM DADOS ({reg[1] or 'sem detalhe'}) em {reg[2]}")
+            else:
+                item["status"] = "FALTA"
+                item["detalhe"].append("nenhum arquivo encontrado"
+                                       + (f" (último registro do robô: {reg[0]} em {reg[2]})" if reg else ""))
             itens.append(item)
             continue
         if len(achados) > 1:
