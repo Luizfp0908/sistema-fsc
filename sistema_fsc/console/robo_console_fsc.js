@@ -29,7 +29,7 @@
   const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
   const pad = (n) => String(n).padStart(2, "0");
   window.FSC_PARAR = false;
-  const log = [], resultado = [];
+  const log = [], resultado = []; window.FSC_LOG = log; window.FSC_RESULTADO = resultado;
   const dizer = (s) => { const l = `${new Date().toLocaleTimeString("pt-BR")}  ${s}`; log.push(l); console.log("[FSC] " + l); };
   const dorme = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -71,6 +71,12 @@
     for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])
       e.dispatchEvent(new w.MouseEvent(t, { bubbles: true, cancelable: true, view: w, detail: 1 }));
   }
+  function passarMouse(e) {
+    const w = e.ownerDocument.defaultView, r = e.getBoundingClientRect();
+    const o = { bubbles: true, cancelable: true, view: w, clientX: r.x + 10, clientY: r.y + r.height / 2 };
+    for (const t of ["pointerover", "mouseover", "pointermove", "mousemove"])
+      e.dispatchEvent(new (t.startsWith("pointer") ? w.PointerEvent : w.MouseEvent)(t, o));
+  }
   async function digitar(e, valor, nome) {
     if (!e) throw new Error(`não achei o campo: ${nome || "?"}`);
     const d = e.ownerDocument, w = d.defaultView;
@@ -98,7 +104,8 @@
   const executarBtn = () => ache("wnd[0]/tbar[1]/btn[8]", "M0:50::btn[8]");
   const naSelecao = () => !!executarBtn();
   const msgInfo = () => { const e = ache("wnd[1]/usr/txtMESSTXT1", "M1:46:::0:5"); return visivel(e) ? e : null; };
-  const statusBar = () => { const s = ache("wnd[0]/sbar"); return s ? s.textContent.replace(/\s+/g, " ").trim() : ""; };
+  const statusBar = () => { const s = porSid("wnd[0]/sbar"); const m = s && (s.querySelector('[class*="Message"], [role="status"], [id*="msg"]') || s);
+    return m && visivel(m) ? m.textContent.replace(/\s+/g, " ").replace(/Executar Destacado/g, "").trim().slice(0, 150) : ""; };
 
   async function fecharDialogo(n, id, oque) {
     const botao = botaoDialogo(n, id);
@@ -109,36 +116,99 @@
     }
     await esperar(() => !dialogo(), `fechar: ${oque}`, 15000);
   }
+  async function fecharQualquerDialogo() {
+    for (let i = 0; i < 3 && dialogo(); i++) {
+      const c = botaoDialogo(12, "M1:54::btn[12]") || botaoDialogo(12, "M1:50::btn[12]")
+        || [...doc().querySelectorAll('[id$="-close"]')].find(visivel);
+      if (c) clicar(c);
+      else { const alvo = [...doc().querySelectorAll('[id^="M1:"]')].find(visivel); if (alvo) tecla("Escape", 27, alvo); }
+      await quieto(700);
+    }
+  }
+  async function paraAreaDeTransferencia(texto) {
+    if (typeof copy === "function") { copy(texto); return; }              // função do próprio console (F12)
+    if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(texto); return; }
+    const t = document.createElement("textarea"); t.value = texto; document.body.appendChild(t); t.select();
+    const ok = document.execCommand("copy"); t.remove();
+    if (!ok) throw new Error("o navegador não deixou copiar para a área de transferência");
+  }
   async function multipla(sidBotao, valores, excluir = false) {
-    if (dialogo()) throw new Error("já havia uma janela aberta antes da seleção múltipla");
+    if (dialogo()) await fecharQualquerDialogo();
+    if (dialogo()) throw new Error("já havia uma janela aberta antes da seleção múltipla e não consegui fechar");
     clicar(ache(`wnd[0]/usr/${sidBotao}`), sidBotao);
     await esperar(() => botaoDialogo(8, "M1:48::btn[8]"), `seleção múltipla (${sidBotao})`, 30000); await quieto();
     clicar(botaoDialogo(16, "M1:48::btn[16]"), "Limpar tudo"); await quieto();
     if (excluir) { clicar(porId("M1:46:1::0:2-title"), "aba Excluir valores"); await quieto(); }
     const sufixo = excluir ? "SLOW_E" : "SLOW_I";
-    const linhas = () => [...doc().querySelectorAll("[lsdata]")]
-      .map(e => ({ e, m: sidDe(e).match(new RegExp(`RSCSEL_255-${sufixo}\\[(\\d+),0\\]$`)) }))
-      .filter(x => x.m && visivel(x.e)).sort((a, b) => +a.m[1] - +b.m[1])
-      .map(x => /^(INPUT|TEXTAREA)$/.test(x.e.tagName) ? x.e : (x.e.querySelector("input") || x.e));
-    if (linhas().length < valores.length) throw new Error(`a seleção múltipla mostrou só ${linhas().length} linhas`);
-    for (let i = 0; i < valores.length; i++) await digitar(linhas()[i], valores[i], `linha ${i + 1}`);
+    // só a 1ª linha tem nome técnico; as outras são SPAN até receberem um clique (aí viram INPUT).
+    // por isso acha a 1ª pelo nome e as demais pelo id da mesma coluna ("...[n,col]_c")
+    const primeira = () => { const e = porSid(`wnd[1]/usr/tblSAPLALDBSINGLE${excluir ? "_E" : ""}/ctxtRSCSEL_255-${sufixo}[1,0]`)
+        || [...doc().querySelectorAll("[lsdata]")].find(x => visivel(x) && new RegExp(`RSCSEL_255-${sufixo}\\[\\d+,0\\]$`).test(sidDe(x)));
+      return e && (/^(INPUT|TEXTAREA)$/.test(e.tagName) ? e : (e.querySelector("input") || e)); };
+    const p1 = primeira();
+    const m1 = p1 && p1.id.match(/^(.*)\[(\d+),(\d+)\](_c)?$/);
+    if (!m1) throw new Error("não achei a 1ª linha da seleção múltipla" + diagnostico());
+    const celula = (n) => porId(`${m1[1]}[${n + +m1[2]},${m1[3]}]_c`);
+    const cabem = () => { let n = 0; while (celula(n) && visivel(celula(n))) n++; return n; };
+    if (cabem() >= valores.length) {
+      for (let i = 0; i < valores.length; i++) {
+        let c = celula(i);
+        if (c.tagName !== "INPUT") { clicar(c, `linha ${i + 1}`); await esperar(() => celula(i) && celula(i).tagName === "INPUT", `linha ${i + 1} editável`, 10000); await quieto(300); c = celula(i); }
+        await digitar(c, valores[i], `linha ${i + 1}`); await quieto(250);
+      }
+      const vistos = valores.map((_, i) => ((celula(i) && (celula(i).value || celula(i).textContent)) || "").trim().toUpperCase());
+      if (valores.some((v, i) => vistos[i] !== v.toUpperCase()))
+        throw new Error(`digitei ${valores.join(", ")} mas a janela mostra ${vistos.join(", ")}`);
+    } else {
+      // a janela mostra poucas linhas (depende do tamanho da tela): cola todos os valores de uma vez
+      await paraAreaDeTransferencia(valores.join("\r\n"));
+      clicar(botaoDialogo(24, "M1:48::btn[24]"), "Upload do clipboard");
+      await quieto(1200, 60000);
+      const n = Math.min(cabem(), valores.length);
+      const vistos = [...Array(n).keys()].map(i => ((celula(i).value || celula(i).textContent) || "").trim().toUpperCase()).filter(Boolean);
+      if (valores.slice(0, n).some(v => !vistos.includes(v.toUpperCase())))
+        throw new Error(`colei ${valores.join(", ")} mas a janela mostra ${vistos.join(", ") || "nada"} ` +
+          "(se o navegador pediu para ver a área de transferência, clique Permitir e rode de novo)");
+    }
     await quieto(400);
     await fecharDialogo(8, "M1:48::btn[8]", "Transferir da seleção múltipla"); await quieto();
   }
 
   async function voltarParaSelecao() {
-    for (let i = 0; i < 4 && !naSelecao(); i++) {
+    for (let i = 0; i < 4 && (!naSelecao() || dialogo()); i++) {
       if (msgInfo()) { await fecharDialogo(0, "M1:50::btn[0]", "Informação"); await quieto(900); continue; }
-      if (dialogo()) { const c = botaoDialogo(12, "M1:54::btn[12]") || botaoDialogo(12, "M1:50::btn[12]"); if (c) { clicar(c); await quieto(900); continue; } }
+      if (dialogo()) { await fecharQualquerDialogo(); continue; }
       const voltar = document.getElementById("backBtn") || ache("wnd[0]/tbar[0]/btn[3]", "M0:56::btn[3]");
       clicar(voltar, "Voltar"); await quieto(1200);
     }
-    if (!naSelecao()) throw new Error("não consegui voltar para a tela de seleção");
+    if (!naSelecao() || dialogo()) throw new Error("não consegui voltar para a tela de seleção (janela aberta?)");
   }
 
-  async function gravar(nome, caminhoMenu, formato, posFormato) {
+  // percorre o Menu: cada passo é o id do item ou um texto (regex). Submenus só abrem com o mouse
+  // PARADO em cima (um clique fecha); o último item recebe o clique
+  async function menu(caminho) {
     clicar(porId("cua2sapmenu_btn"), "Menu"); await quieto(400);
-    for (const id of caminhoMenu) { clicar(porId(id) || ache(id), id); await quieto(350); }
+    let pai = "wnd[0]/mbar";
+    for (let i = 0; i < caminho.length; i++) {
+      const passo = caminho[i];
+      const achar = () => typeof passo === "string" ? (visivel(porId(passo)) ? porId(passo) : null)
+        : [...doc().querySelectorAll(`[id^="${pai}/menu["]`)].find(e => visivel(e) && /^\/menu\[\d+\]$/.test(e.id.slice(pai.length)) && passo.test(e.textContent));
+      await esperar(achar, `menu ${passo}`, 10000);
+      const item = achar(); pai = item.id;
+      if (i < caminho.length - 1) passarMouse(item); else clicar(item, String(passo));
+      await quieto(400);
+    }
+  }
+  // MB51: o layout vem só com subtotais; "Níveis de totalização > Determinar lista expandida" > nível 0
+  async function expandirTudo() {
+    await menu([/configura/i, /totaliza/i, /expandida/i]);
+    const celula = () => [...doc().querySelectorAll("[lsdata]")].find(e => visivel(e) && /^wnd\[1\]\/usr\/cntlGRID\/shellcont\/shell\/rowcol\/row\[\d+\]\/cell\[1\]$/.test(sidDe(e)) && /n[aã]o totais/i.test(e.textContent));
+    await esperar(celula, "janela de nível de totalização", 30000); await quieto(400);
+    clicar(celula(), "Linhas não totais"); await quieto(400);
+    await fecharDialogo(0, "M1:50::btn[0]", "Avançar (lista expandida)"); await quieto(1200, 600000);
+  }
+  async function gravar(nome, caminhoMenu, formato, posFormato) {
+    await menu(caminhoMenu);
     await esperar(() => [...doc().querySelectorAll("[lsdata]")].some(e => /radSPOPLI-SELFLAG/.test(sidDe(e)) && visivel(e)), "janela de formato", 30000); await quieto();
     const radios = [...doc().querySelectorAll("[lsdata]")].filter(e => /radSPOPLI-SELFLAG\[\d+,0\]$/.test(sidDe(e)) && visivel(e));
     const alvo = radios.find(r => formato.test((r.textContent || "") + " " + (r.title || "") + " " + (r.getAttribute("aria-label") || "")))
@@ -186,6 +256,7 @@
         },
         temResultado: () => !!doc().querySelector('[id^="grid#"][id*="#0,"]'),
         vazio: () => !doc().querySelector('[id^="grid#"][id*="#1,"]'),
+        depois: expandirTudo,
         menu: ["wnd[0]/mbar/menu[0]", "wnd[0]/mbar/menu[0]/menu[1]", "wnd[0]/mbar/menu[0]/menu[1]/menu[1]"],
         formato: /tabulador/i, posFormato: 1,
       });
@@ -242,10 +313,10 @@
       const [r, msg] = await executarEEsperar(t.temResultado);
       if (r === "SEM DADOS") { item.status = "SEM DADOS"; item.obs = msg; }
       else if (t.vazio()) { item.status = "SEM DADOS"; item.obs = "lista só com cabeçalho"; }
-      else { await gravar(t.arquivo, t.menu, t.formato, t.posFormato); item.status = "SALVO"; }
+      else { if (t.depois) await t.depois(); await gravar(t.arquivo, t.menu, t.formato, t.posFormato); item.status = "SALVO"; }
     } catch (e) {
       item.status = /PARADO/.test(e.message) ? "PARADO" : "ERRO"; item.obs = e.message + (/PARADO/.test(e.message) ? "" : diagnostico());
-      try { const c = botaoDialogo(12, "M1:54::btn[12]") || botaoDialogo(12, "M1:50::btn[12]") || (visivel(porId("UpDownDialogCancel")) ? porId("UpDownDialogCancel") : null); if (c) { clicar(c); await quieto(); } } catch (_) { }
+      try { if (visivel(porId("UpDownDialogCancel"))) { clicar(porId("UpDownDialogCancel")); await quieto(); } await fecharQualquerDialogo(); } catch (_) { }
     }
     dizer(`${t.rotulo}: ${item.status}${item.obs ? " – " + item.obs : ""} (${Math.round((Date.now() - t0) / 1000)} s)`);
     if (item.status === "PARADO") break;
