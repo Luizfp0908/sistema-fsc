@@ -196,7 +196,13 @@
     await dorme(120);
   }
   // o WebGUI deixa janelas fechadas escondidas no HTML: só vale o que está VISÍVEL
-  const dialogo = () => [...doc().querySelectorAll('[id^="M1:"]')].some(visivel);
+  const dialogo = () => [...doc().querySelectorAll('[id^="M1:"],[id^="M2:"],[id^="M3:"]')].some(visivel);
+  // "As delimitações foram modificadas. Aceitar modificações?" (aparece ao cancelar a seleção múltipla)
+  const botaoNao = () => {
+    const pergunta = [...doc().querySelectorAll('[id^="M2:"],[id^="M3:"],[id^="M1:"]')].some(e => visivel(e) && /Aceitar modifica/i.test(e.textContent || "") && e.children.length < 50);
+    if (!pergunta) return null;
+    return [...doc().querySelectorAll('[role="button"],button,.lsButton')].find(b => visivel(b) && /^\s*N[aã]o\s*$/i.test(b.textContent || ""));
+  };
   const botaoDialogo = (n, id) => { const e = ache(`wnd[1]/tbar[0]/btn[${n}]`, id); return visivel(e) ? e : null; };
   function tecla(nome, codigo, alvo) {             // só dentro da janela: F8 solto na tela principal = Executar
     const w = alvo.ownerDocument.defaultView;
@@ -226,7 +232,9 @@
     await esperar(() => !dialogo(), `fechar: ${oque}`, 15000);
   }
   async function fecharQualquerDialogo() {
-    for (let i = 0; i < 3 && dialogo(); i++) {
+    for (let i = 0; i < 5 && dialogo(); i++) {
+      const nao = botaoNao();
+      if (nao) { clicar(nao, "Não (descartar modificações)"); await quieto(700); continue; }
       const c = botaoDialogo(12, "M1:54::btn[12]") || botaoDialogo(12, "M1:50::btn[12]")
         || [...doc().querySelectorAll('[id$="-close"]')].find(visivel);
       if (c) clicar(c);
@@ -260,12 +268,15 @@
     const celula = (n) => porId(`${m1[1]}[${n + +m1[2]},${m1[3]}]_c`);
     const cabem = () => { let n = 0; while (celula(n) && visivel(celula(n))) n++; return n; };
     if (cabem() >= valores.length) {
+      const lido = (i) => ((celula(i) && (celula(i).value || celula(i).textContent)) || "").trim().toUpperCase();
       for (let i = 0; i < valores.length; i++) {
-        let c = celula(i);
-        if (c.tagName !== "INPUT") { clicar(c, `linha ${i + 1}`); await esperar(() => celula(i) && celula(i).tagName === "INPUT", `linha ${i + 1} editável`, 10000); await quieto(300); c = celula(i); }
-        await digitar(c, valores[i], `linha ${i + 1}`); await quieto(250);
+        for (let tent = 1; tent <= 3 && lido(i) !== valores[i].toUpperCase(); tent++) {   // a tela às vezes redesenha e perde o valor
+          let c = celula(i);
+          if (c.tagName !== "INPUT") { clicar(c, `linha ${i + 1}`); await esperar(() => celula(i) && celula(i).tagName === "INPUT", `linha ${i + 1} editável`, 10000); await quieto(300); c = celula(i); }
+          await digitar(c, valores[i], `linha ${i + 1}`); await quieto(400);
+        }
       }
-      const vistos = valores.map((_, i) => ((celula(i) && (celula(i).value || celula(i).textContent)) || "").trim().toUpperCase());
+      const vistos = valores.map((_, i) => lido(i));
       if (valores.some((v, i) => vistos[i] !== v.toUpperCase()))
         throw new Error(`digitei ${valores.join(", ")} mas a janela mostra ${vistos.join(", ")}`);
     } else {
@@ -455,6 +466,8 @@
     const item = { transacao: T, item: t.rotulo, arquivo: t.arquivo, status: "", obs: "" };
     resultado.push(item);
     const t0 = Date.now();
+    for (let tentativaItem = 1; tentativaItem <= 2; tentativaItem++) {
+    item.status = ""; item.obs = "";
     try {
       if (window.FSC_PARAR) throw new Error("PARADO pelo usuário");
       await voltarParaSelecao();
@@ -462,11 +475,14 @@
       dizer(`[${n + 1}/${pendentes.length}] ${t.rotulo}: executando...`);
       const [r, msg] = await executarEEsperar(t.temResultado);
       if (r === "SEM DADOS") { item.status = "SEM DADOS"; item.obs = msg; }
-      else if (t.vazio()) { item.status = "SEM DADOS"; item.obs = "lista só com cabeçalho"; }
+      else if (t.vazio() && (await dorme(6000), await quieto(1000), t.vazio())) { item.status = "SEM DADOS"; item.obs = "lista só com cabeçalho"; }
       else { if (t.depois) await t.depois(); await gravar(t.arquivo, t.menu, t.formato, t.posFormato); item.status = "SALVO"; }
     } catch (e) {
       item.status = /PARADO/.test(e.message) ? "PARADO" : "ERRO"; item.obs = e.message + (/PARADO/.test(e.message) ? "" : diagnostico());
       try { if (visivel(porId("UpDownDialogCancel"))) { clicar(porId("UpDownDialogCancel")); await quieto(); } await fecharQualquerDialogo(); } catch (_) { }
+    }
+    if (item.status !== "ERRO" || window.FSC_ALERTA || tentativaItem === 2) break;
+    dizer(`${t.rotulo}: erro (${item.obs.slice(0, 120)}), tentando o item de novo`);
     }
     if (item.status !== "PARADO") anotar(t, item.status, item.obs);
     if (window.FSC_ALERTA) {
