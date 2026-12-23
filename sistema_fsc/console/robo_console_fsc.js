@@ -102,7 +102,10 @@
   };
   const campo = (nome) => ache(`wnd[0]/usr/${nome}`);
   const executarBtn = () => ache("wnd[0]/tbar[1]/btn[8]", "M0:50::btn[8]");
-  const naSelecao = () => !!executarBtn();
+  // o botão Executar da seleção continua escondido no HTML depois de executar: só vale se estiver VISÍVEL
+  const temLista = () => visivel(porId("userarealist0"));
+  const temGrade = (linha = 0) => [...doc().querySelectorAll(`[id^="grid#"][id*="#${linha},"]`)].some(visivel);
+  const naSelecao = () => visivel(executarBtn()) && !temLista() && !temGrade();
   const msgInfo = () => { const e = ache("wnd[1]/usr/txtMESSTXT1", "M1:46:::0:5"); return visivel(e) ? e : null; };
   const statusBar = () => { const s = porSid("wnd[0]/sbar"); const m = s && (s.querySelector('[class*="Message"], [role="status"], [id*="msg"]') || s);
     return m && visivel(m) ? m.textContent.replace(/\s+/g, " ").replace(/Executar Destacado/g, "").trim().slice(0, 150) : ""; };
@@ -187,15 +190,32 @@
   // percorre o Menu: cada passo é o id do item ou um texto (regex). Submenus só abrem com o mouse
   // PARADO em cima (um clique fecha); o último item recebe o clique
   async function menu(caminho) {
-    clicar(porId("cua2sapmenu_btn"), "Menu"); await quieto(400);
-    let pai = "wnd[0]/mbar";
+    // o menu fecha se o foco ou o mouse de verdade sair da página (ex.: console aberto): repete a trilha toda
+    for (let tentativa = 1; ; tentativa++) {
+      try { await menuUmaVez(caminho); return; }
+      catch (e) {
+        if (window.FSC_PARAR || tentativa >= 4) throw e;
+        dizer(`  menu fechou sozinho, tentando de novo (${tentativa})`);
+        try { if (visivel(porId("wnd[0]/mbar/menu[0]"))) clicar(porId("cua2sapmenu_btn")); } catch (_) { }   // fecha o que sobrou
+        await quieto(600);
+      }
+    }
+  }
+  async function menuUmaVez(caminho) {
+    if (!visivel(porId("wnd[0]/mbar/menu[0]"))) { clicar(porId("cua2sapmenu_btn"), "Menu"); await quieto(400); }
+    let pai = "wnd[0]/mbar", anterior = null;
     for (let i = 0; i < caminho.length; i++) {
       const passo = caminho[i];
       const achar = () => typeof passo === "string" ? (visivel(porId(passo)) ? porId(passo) : null)
         : [...doc().querySelectorAll(`[id^="${pai}/menu["]`)].find(e => visivel(e) && /^\/menu\[\d+\]$/.test(e.id.slice(pai.length)) && passo.test(e.textContent));
-      await esperar(achar, `menu ${passo}`, 10000);
+      const t0 = Date.now();
+      while (!achar()) {                       // reforça o "mouse em cima" do item pai enquanto espera
+        if (Date.now() - t0 > 4000) throw new Error(`não apareceu no menu: ${passo}`);
+        if (anterior && visivel(anterior)) passarMouse(anterior);
+        await dorme(300);
+      }
       const item = achar(); pai = item.id;
-      if (i < caminho.length - 1) passarMouse(item); else clicar(item, String(passo));
+      if (i < caminho.length - 1) { passarMouse(item); anterior = item; } else clicar(item, String(passo));
       await quieto(400);
     }
   }
@@ -254,8 +274,8 @@
           await digitar(campo("ctxtBUDAT-LOW"), data(dIni), "Data de"); await digitar(campo("ctxtBUDAT-HIGH"), data(dFim), "Data até");
           await digitar(campo("ctxtALV_DEF"), LAYOUT_MB51, "Layout");
         },
-        temResultado: () => !!doc().querySelector('[id^="grid#"][id*="#0,"]'),
-        vazio: () => !doc().querySelector('[id^="grid#"][id*="#1,"]'),
+        temResultado: () => temGrade(0),
+        vazio: () => !temGrade(1),
         depois: expandirTudo,
         menu: ["wnd[0]/mbar/menu[0]", "wnd[0]/mbar/menu[0]/menu[1]", "wnd[0]/mbar/menu[0]/menu[1]/menu[1]"],
         formato: /tabulador/i, posFormato: 1,
@@ -275,7 +295,7 @@
           await multipla("btn%_S_MTART_%_APP_%-VALU_PUSH", TIPOS_ZPP12);
           await digitar(campo("ctxtS_LGORT-LOW"), "", "Depósito"); await multipla("btn%_S_LGORT_%_APP_%-VALU_PUSH", ["DPTR"], true);
         },
-        temResultado: () => !!porId("userarealist0"), vazio: () => false,
+        temResultado: temLista, vazio: () => false,
         menu: ["wnd[0]/mbar/menu[0]", "wnd[0]/mbar/menu[0]/menu[1]", "wnd[0]/mbar/menu[0]/menu[1]/menu[2]"],
         formato: /n[aã]o convert/i, posFormato: 0,
       });
@@ -293,7 +313,7 @@
           await multipla("btn%_S_VKORG_%_APP_%-VALU_PUSH", ORGS_ZS69);
           await multipla("btn%_S_GPROD_%_APP_%-VALU_PUSH", GRUPOS_ZS69);
         },
-        temResultado: () => !!porId("userarealist0"), vazio: () => false,
+        temResultado: temLista, vazio: () => false,
         menu: ["wnd[0]/mbar/menu[0]", "wnd[0]/mbar/menu[0]/menu[1]", "wnd[0]/mbar/menu[0]/menu[1]/menu[2]"],
         formato: /n[aã]o convert/i, posFormato: 0,
       });
