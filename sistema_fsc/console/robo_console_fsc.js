@@ -232,6 +232,7 @@
     await esperar(() => !dialogo(), `fechar: ${oque}`, 15000);
   }
   async function fecharQualquerDialogo() {
+    if (visivel(porId("UpDownDialogCancel"))) { clicar(porId("UpDownDialogCancel"), "Cancelar nome do arquivo"); await quieto(900); }   // janela do nome do arquivo que sobrou
     for (let i = 0; i < 5 && dialogo(); i++) {
       const nao = botaoNao();
       if (nao) { clicar(nao, "Não (descartar modificações)"); await quieto(700); continue; }
@@ -340,19 +341,19 @@
   async function expandirTudo() {
     await menu([/configura/i, /totaliza/i, /expandida/i]);
     const celula = () => [...doc().querySelectorAll("[lsdata]")].find(e => visivel(e) && /^wnd\[1\]\/usr\/cntlGRID\/shellcont\/shell\/rowcol\/row\[\d+\]\/cell\[1\]$/.test(sidDe(e)) && /n[aã]o totais/i.test(e.textContent));
-    await esperar(celula, "janela de nível de totalização", 30000); await quieto(400);
+    await esperar(celula, "janela de nível de totalização", 600000); await quieto(400);
     clicar(celula(), "Linhas não totais"); await quieto(400);
     await fecharDialogo(0, "M1:50::btn[0]", "Avançar (lista expandida)"); await quieto(1200, 600000);
   }
   async function gravar(nome, caminhoMenu, formato, posFormato) {
     await menu(caminhoMenu);
-    await esperar(() => [...doc().querySelectorAll("[lsdata]")].some(e => /radSPOPLI-SELFLAG/.test(sidDe(e)) && visivel(e)), "janela de formato", 30000); await quieto();
+    await esperar(() => [...doc().querySelectorAll("[lsdata]")].some(e => /radSPOPLI-SELFLAG/.test(sidDe(e)) && visivel(e)), "janela de formato", 600000); await quieto();
     const radios = [...doc().querySelectorAll("[lsdata]")].filter(e => /radSPOPLI-SELFLAG\[\d+,0\]$/.test(sidDe(e)) && visivel(e));
     const alvo = radios.find(r => formato.test((r.textContent || "") + " " + (r.title || "") + " " + (r.getAttribute("aria-label") || "")))
       || radios.find(r => sidDe(r).endsWith(`SELFLAG[${posFormato},0]`)) || porId(`M1:46:2:1::${posFormato}:0`);
     clicar(alvo, "opção de formato"); await quieto(300);
     clicar(botaoDialogo(0, "M1:50::btn[0]"), "Avançar");
-    await esperar(() => visivel(porId("popupDialogInputField")), "janela do nome do arquivo", 30000); await quieto(400);
+    await esperar(() => visivel(porId("popupDialogInputField")), "janela do nome do arquivo", 300000); await quieto(400);
     await digitar(porId("popupDialogInputField"), nome, "nome do arquivo");
     clicar(porId("UpDownDialogChoose"), "OK");
     await esperar(() => !visivel(porId("popupDialogInputField")), "fechar a janela do nome do arquivo", 60000); await quieto(900);
