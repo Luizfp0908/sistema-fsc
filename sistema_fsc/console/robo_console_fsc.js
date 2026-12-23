@@ -338,16 +338,22 @@
     }
   }
   // MB51: o layout vem só com subtotais; "Níveis de totalização > Determinar lista expandida" > nível 0
+  async function menuAteAbrir(caminho, abriu, oque) {   // lista grande: o SAP às vezes engole o clique no menu enquanto ainda desenha a tela
+    for (let vez = 1; ; vez++) {
+      await quieto(1500, 600000);
+      await menu(caminho);
+      try { await esperar(abriu, oque, 90000); return; }
+      catch (e) { if (window.FSC_PARAR || window.FSC_ALERTA || vez >= 5) throw e; if (dialogo()) { await esperar(abriu, oque, 600000); return; } dizer(`  ${oque} não abriu, clicando no menu de novo (${vez})`); }
+    }
+  }
   async function expandirTudo() {
-    await menu([/configura/i, /totaliza/i, /expandida/i]);
     const celula = () => [...doc().querySelectorAll("[lsdata]")].find(e => visivel(e) && /^wnd\[1\]\/usr\/cntlGRID\/shellcont\/shell\/rowcol\/row\[\d+\]\/cell\[1\]$/.test(sidDe(e)) && /n[aã]o totais/i.test(e.textContent));
-    await esperar(celula, "janela de nível de totalização", 600000); await quieto(400);
+    await menuAteAbrir([/configura/i, /totaliza/i, /expandida/i], celula, "janela de nível de totalização"); await quieto(400);
     clicar(celula(), "Linhas não totais"); await quieto(400);
     await fecharDialogo(0, "M1:50::btn[0]", "Avançar (lista expandida)"); await quieto(1200, 600000);
   }
   async function gravar(nome, caminhoMenu, formato, posFormato) {
-    await menu(caminhoMenu);
-    await esperar(() => [...doc().querySelectorAll("[lsdata]")].some(e => /radSPOPLI-SELFLAG/.test(sidDe(e)) && visivel(e)), "janela de formato", 600000); await quieto();
+    await menuAteAbrir(caminhoMenu, () => [...doc().querySelectorAll("[lsdata]")].some(e => /radSPOPLI-SELFLAG/.test(sidDe(e)) && visivel(e)), "janela de formato"); await quieto();
     const radios = [...doc().querySelectorAll("[lsdata]")].filter(e => /radSPOPLI-SELFLAG\[\d+,0\]$/.test(sidDe(e)) && visivel(e));
     const alvo = radios.find(r => formato.test((r.textContent || "") + " " + (r.title || "") + " " + (r.getAttribute("aria-label") || "")))
       || radios.find(r => sidDe(r).endsWith(`SELFLAG[${posFormato},0]`)) || porId(`M1:46:2:1::${posFormato}:0`);
