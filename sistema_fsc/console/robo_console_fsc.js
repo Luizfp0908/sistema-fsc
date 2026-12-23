@@ -12,7 +12,9 @@
 // Como usar: abra a transação no Fiori, na tela de seleção. F12 > Console, cole tudo, Enter.
 // Colar NÃO roda nada: só cria os comandos abaixo e mostra a ajuda. Depois, por exemplo:
 //
-//   FSC_RODAR({ meses: "1-11" })                       jan a nov, os 15 centros
+//   FSC_RODAR({ meses: "1-11", transacoes: "todas" })  MB51, ZPP12 e ZS69 em seguida, jan a nov, 15 centros
+//   FSC_RODAR({ meses: "1-11" })                       só a transação que está aberta
+//   FSC_RODAR({ meses: [11], transacoes: ["ZPP12", "ZS69"] })
 //   FSC_RODAR({ meses: [12] })                         só dezembro
 //   FSC_RODAR({ meses: [3, 4], centros: ["BE01"] })     alguns meses e centros
 //   FSC_RODAR({ meses: [11], teste: true })            teste: BE01, dias 1 a 3
@@ -62,16 +64,60 @@
     return String(v || "").split(/[,; ]+/).filter(Boolean).map(Number);
   };
 
-  window.FSC_RODAR = async (op = {}) => {
-  if (window.FSC_RODANDO) { console.error("[FSC] já há uma rodada em andamento (FSC_PARAR = true para parar)"); return; }
-  window.FSC_RODANDO = true;
+  const TITULOS = { MB51: /documentos de material/i, ZPP12: /estoques/i, ZS69: /embarques/i };
+  const iframe = () => document.getElementById("application-Shell-startGUI-iframe");
+  const aberta = () => { const f = iframe(), d = f && f.contentDocument; const t = ((d && d.title) || "") + " " + document.title;
+    return Object.keys(TITULOS).find(k => TITULOS[k].test(t)) || ""; };
+  const naSelecaoSimples = () => { const d = iframe() && iframe().contentDocument; if (!d) return false;
+    const e = [...d.querySelectorAll("[lsdata]")].find(x => /wnd\[0\]\/tbar\[1\]\/btn\[8\]/.test(x.getAttribute("lsdata") || ""));
+    const r = e && e.getBoundingClientRect(); return !!(r && r.width > 0 && !d.getElementById("userarealist0")); };
   // um alert() do Fiori (ex.: "ICMENOSESSION", sessão encerrada no servidor) congela a página até alguém
   // clicar OK. Durante a rodada, o alerta vira registro no log e o robô para sozinho.
-  const janelas = [window]; try { const f = document.getElementById("application-Shell-startGUI-iframe"); if (f && f.contentWindow) janelas.push(f.contentWindow); } catch (_) { }
-  const originais = janelas.map(w => w.alert);
-  window.FSC_ALERTA = "";
-  janelas.forEach(w => { w.alert = (msg) => { window.FSC_ALERTA = String(msg || "").replace(/\s+/g, " ").trim(); console.warn("[FSC] alerta do SAP: " + window.FSC_ALERTA); }; });
-  try { await rodar(op); } finally { window.FSC_RODANDO = false; janelas.forEach((w, i) => { try { w.alert = originais[i]; } catch (_) { } }); }
+  const prenderAlerta = (w) => { if (w && !w.__fscAlerta) { w.__fscAlerta = w.alert;
+    w.alert = (msg) => { window.FSC_ALERTA = String(msg || "").replace(/\s+/g, " ").trim(); console.warn("[FSC] alerta do SAP: " + window.FSC_ALERTA); }; } };
+  const soltarAlerta = (w) => { try { if (w && w.__fscAlerta) { w.alert = w.__fscAlerta; delete w.__fscAlerta; } } catch (_) { } };
+  async function abrirTransacao(tc) {
+    console.log(`[FSC] abrindo ${tc}...`);
+    location.hash = "#Shell-startGUI?sap-ui2-tcode=" + tc;    // só troca o endereço depois do #: a página (e o robô) continuam
+    const t0 = Date.now();
+    while (!(aberta() === tc && naSelecaoSimples())) {
+      if (window.FSC_PARAR) throw new Error("PARADO pelo usuário");
+      if (window.FSC_ALERTA) throw new Error("SESSÃO: alerta do SAP: " + window.FSC_ALERTA);
+      if (Date.now() - t0 > 180000) throw new Error(`a ${tc} não abriu em 3 min`);
+      await new Promise(r => setTimeout(r, 500));
+    }
+    await new Promise(r => setTimeout(r, 2500));
+  }
+
+  window.FSC_RODAR = async (op = {}) => {
+  if (window.FSC_RODANDO) { console.error("[FSC] já há uma rodada em andamento (FSC_PARAR = true para parar)"); return; }
+  window.FSC_RODANDO = true; window.FSC_PARAR = false; window.FSC_ALERTA = "";
+  const lista = op.transacoes === "todas" || op.transacoes === true ? ["MB51", "ZPP12", "ZS69"]
+    : op.transacoes ? [].concat(op.transacoes).map(x => String(x).toUpperCase()) : [null];
+  const resumo = [];
+  prenderAlerta(window);
+  try {
+    for (const tc of lista) {
+      try {
+        if (tc && aberta() !== tc) await abrirTransacao(tc);
+        else if (tc && !naSelecaoSimples() && aberta() === tc) { /* já aberta: o robô volta para a seleção */ }
+        prenderAlerta(iframe() && iframe().contentWindow);
+        const r = await rodar({ ...op, esperada: tc });
+        resumo.push(`${tc || aberta() || "?"}: ${r || "ok"}`);
+      } catch (e) {
+        resumo.push(`${tc}: ERRO – ${e.message}`);
+        console.error(`[FSC] ${tc}: ${e.message}`);
+      }
+      if (window.FSC_PARAR || window.FSC_ALERTA) break;   // parada pedida ou sessão caída: não adianta seguir
+    }
+  } finally {
+    window.FSC_RODANDO = false; soltarAlerta(window); soltarAlerta(iframe() && iframe().contentWindow);
+  }
+  if (lista.length > 1) {
+    console.log("[FSC] RESUMO DAS TRANSAÇÕES:\n  " + resumo.join("\n  ") +
+      (window.FSC_ALERTA ? "\n  Sessão do SAP caiu: F5, entre de novo, cole o robô e rode o mesmo comando." : ""));
+    console.table(window.FSC_CONTROLE(false));
+  }
   };
   const rodar = async (op) => {
   const ANO = op.ano || 2026;
@@ -82,7 +128,6 @@
   const CENTROS = op.centros ? [].concat(op.centros).map(c => String(c).toUpperCase()) : (TESTE.ativo ? ["BE01"] : CENTROS_PADRAO);
   const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
   const pad = (n) => String(n).padStart(2, "0");
-  window.FSC_PARAR = false;
   const log = [], resultado = []; window.FSC_LOG = log; window.FSC_RESULTADO = resultado;
   const dizer = (s) => { const l = `${new Date().toLocaleTimeString("pt-BR")}  ${s}`; log.push(l); console.log("[FSC] " + l); };
   // aba em segundo plano: o Chrome segura o setTimeout da página (até 1x por minuto); o de um Worker não
@@ -316,7 +361,10 @@
   // --------------------------------------------- receitas ----------------------------------------
   const titulo = (doc().title || "") + " " + (document.title || "");
   const T = /documentos de material/i.test(titulo) ? "MB51" : /estoques/i.test(titulo) ? "ZPP12" : /embarques/i.test(titulo) ? "ZS69" : "";
-  if (!T || !naSelecao()) { console.error("[FSC] Abra a tela de seleção da MB51, ZPP12 ou ZS69 antes de rodar. Título: " + titulo); return; }
+  if (op.esperada && T !== op.esperada) throw new Error(`esperava a ${op.esperada}, mas a tela aberta é "${titulo.trim()}"`);
+  if (T && !naSelecao()) { try { await voltarParaSelecao(); } catch (_) { } }
+  if (!T || !naSelecao()) { const m = "Abra a tela de seleção da MB51, ZPP12 ou ZS69 antes de rodar. Título: " + titulo;
+    if (op.esperada) throw new Error(m); console.error("[FSC] " + m); return; }
   const centros = CENTROS;
   const meses = MESES_PEDIDOS;
   const data = (d, m, a = ANO) => `${pad(d)}.${pad(m)}.${a}`;
@@ -437,17 +485,20 @@
   }
   try { await voltarParaSelecao(); } catch (_) { }
   const cont = resultado.reduce((a, r) => (a[r.status] = (a[r.status] || 0) + 1, a), {});
-  dizer("Fim desta rodada: " + (Object.entries(cont).map(([k, v]) => `${v} ${k}`).join(", ") || "nada a fazer"));
+  const fimTxt = Object.entries(cont).map(([k, v]) => `${v} ${k}`).join(", ") || "nada a fazer";
+  dizer("Fim desta rodada: " + fimTxt);
   console.table(resultado);
   const txt = log.join("\r\n") + "\r\n\r\ntransacao;item;status;arquivo;obs\r\n" +
     resultado.map(r => [r.transacao, r.item, r.status, r.arquivo, r.obs].join(";")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" }));
   a.download = `log_extracao_console ${T} ${ANO}-${pad(meses[meses.length - 1])} ${Date.now()}.txt`; a.click();
+  return fimTxt;
   };
 
   console.log("[FSC] Robô carregado. Nada foi executado. Exemplos:\n" +
-    '  FSC_RODAR({ meses: "1-11" })                 jan a nov, 15 centros\n' +
+    '  FSC_RODAR({ meses: "1-11", transacoes: "todas" })  as 3 transações, jan a nov, 15 centros\n' +
+    '  FSC_RODAR({ meses: "1-11" })                 só a transação aberta\n' +
     "  FSC_RODAR({ meses: [12] })                   só dezembro\n" +
     '  FSC_RODAR({ meses: [11], centros: ["BE01"] }) um centro\n' +
     "  FSC_RODAR({ meses: [11], teste: true })      teste rápido (BE01, dias 1 a 3)\n" +
