@@ -10,26 +10,70 @@
 //   ZS69  -> "11 - Faturamento SAP BE01 Nov26.txt"                             (Não convertido)
 //
 // Como usar: abra a transação no Fiori, na tela de seleção. F12 > Console, cole tudo, Enter.
-// Parar no meio: digite  FSC_PARAR = true  e Enter. Na primeira vez, permita "vários downloads".
+// Colar NÃO roda nada: só cria os comandos abaixo e mostra a ajuda. Depois, por exemplo:
+//
+//   FSC_RODAR({ meses: "1-11" })                       jan a nov, os 15 centros
+//   FSC_RODAR({ meses: [12] })                         só dezembro
+//   FSC_RODAR({ meses: [3, 4], centros: ["BE01"] })     alguns meses e centros
+//   FSC_RODAR({ meses: [11], teste: true })            teste: BE01, dias 1 a 3
+//   FSC_RODAR({ meses: [11], marcar: true })           só marca no controle como SALVO (já baixado antes)
+//   FSC_CONTROLE()                                     mostra o que já saiu e baixa um CSV
+//   FSC_ESQUECER("Mov Pap BE01 Mar26")                 tira do controle, para baixar de novo
+//   FSC_PARAR = true                                   para depois do item atual
+//
 // CONTROLE: o navegador guarda o que já saiu (SALVO / SEM DADOS). Rodar de novo só faz o que falta
-// (ERRO ou nunca feito). Ver o controle a qualquer hora:  FSC_CONTROLE()   (também baixa um CSV).
-// Rodada longa: deixe a aba do SAP numa janela própria, sem minimizar.
-// Os campos são achados pelo nome técnico do SAP (lsdata), não pela posição na tela.
+// (ERRO ou nunca feito). Na ZPP12 entra também o fim do mês anterior ao primeiro (31/12 do ano
+// anterior quando começa em janeiro). Rodada longa: aba do SAP numa janela própria, sem minimizar.
+// Na primeira vez, permita "vários downloads". Os campos são achados pelo nome técnico do SAP (lsdata).
 // ---------------------------------------------------------------------------------------------
-(async () => {
-  // ========================= O QUE EXTRAIR (ajuste aqui) =====================================
-  const ANO = 2026, MES_INI = 1, MES_FIM = 11;     // meses de ANO; a ZPP12 pega também o fim do mês anterior a MES_INI
-  const REFAZER = false;                           // true = ignora o controle e baixa tudo de novo
-  const TESTE = { ativo: true, centros: ["BE01"], dia_ini: 1, dia_fim: 3 };  // teste: só MES_FIM, estes centros e dias
-  const CENTROS = ["BE01", "FS01", "GO01", "HZ01", "IT01", "JD01", "JT01", "MN01", "MU01", "PC01", "PI01",
-                   "RV01", "RN01", "SL01", "SZ01"];
+(() => {
+  // ========================= fixos da trilha KE ==============================================
+  const CENTROS_PADRAO = ["BE01", "FS01", "GO01", "HZ01", "IT01", "JD01", "JT01", "MN01", "MU01", "PC01", "PI01",
+                          "RV01", "RN01", "SL01", "SZ01"];
   const DEPOSITO_MB51 = { GO01: "DP02", PI01: "DP02", "*": "DP01" };
   const LAYOUT_MB51 = "/FSCKE111";
   const TIPOS_ZPP12 = ["FERT", "HALB", "HIBE", "ROH"];
   const ORGS_ZS69 = ["0020", "1220"];
   const GRUPOS_ZS69 = ["ARA", "A-N", "BET", "APA", "IXA"];
+  const CHAVE = "FSC_CONTROLE_EXTRACAO";
   // ===========================================================================================
+  const lerControle = () => { try { return JSON.parse(localStorage.getItem(CHAVE) || "{}"); } catch (_) { return {}; } };
+  window.FSC_CONTROLE = (baixar = true) => {
+    const c = lerControle();
+    const linhas = Object.entries(c).map(([arquivo, r]) => ({ transacao: r.transacao, item: r.item, status: r.status, arquivo, quando: r.quando, obs: r.obs }))
+      .sort((a, b) => (a.transacao + a.arquivo).localeCompare(b.transacao + b.arquivo));
+    const resumo = {}; for (const l of linhas) { const k = `${l.transacao} ${l.status}`; resumo[k] = (resumo[k] || 0) + 1; }
+    console.table(resumo); console.table(linhas);
+    if (baixar) { const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufefftransacao;item;status;arquivo;quando;obs\r\n" +
+        linhas.map(l => [l.transacao, l.item, l.status, l.arquivo, l.quando, (l.obs || "").replace(/;/g, ",")].join(";")).join("\r\n")], { type: "text/csv" }));
+      a.download = `controle_extracao_console ${Date.now()}.csv`; a.click(); }
+    return resumo;
+  };
+  window.FSC_ESQUECER = (texto) => {
+    const c = lerControle(); let n = 0; for (const k of Object.keys(c)) if (k.includes(texto)) { delete c[k]; n++; }
+    localStorage.setItem(CHAVE, JSON.stringify(c)); return `${n} item(ns) esquecido(s)`;
+  };
+  const lerMeses = (v) => {
+    if (typeof v === "number") return [v];
+    if (Array.isArray(v)) return v.map(Number);
+    const m = String(v || "").match(/^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/);
+    if (m) { const out = []; for (let k = +m[1]; k <= +m[2]; k++) out.push(k); return out; }
+    return String(v || "").split(/[,; ]+/).filter(Boolean).map(Number);
+  };
 
+  window.FSC_RODAR = async (op = {}) => {
+  if (window.FSC_RODANDO) { console.error("[FSC] já há uma rodada em andamento (FSC_PARAR = true para parar)"); return; }
+  window.FSC_RODANDO = true;
+  try { await rodar(op); } finally { window.FSC_RODANDO = false; }
+  };
+  const rodar = async (op) => {
+  const ANO = op.ano || 2026;
+  const MESES_PEDIDOS = [...new Set(lerMeses(op.meses))].filter(m => m >= 1 && m <= 12).sort((a, b) => a - b);
+  if (!MESES_PEDIDOS.length) { console.error('[FSC] diga os meses, ex.: FSC_RODAR({ meses: "1-11" })'); return; }
+  const REFAZER = !!op.refazer, MARCAR = !!op.marcar;
+  const TESTE = op.teste ? { ativo: true, dia_ini: (op.teste.dias || [1, 3])[0], dia_fim: (op.teste.dias || [1, 3])[1] } : { ativo: false };
+  const CENTROS = op.centros ? [].concat(op.centros).map(c => String(c).toUpperCase()) : (TESTE.ativo ? ["BE01"] : CENTROS_PADRAO);
   const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
   const pad = (n) => String(n).padStart(2, "0");
   window.FSC_PARAR = false;
@@ -266,8 +310,8 @@
   const titulo = (doc().title || "") + " " + (document.title || "");
   const T = /documentos de material/i.test(titulo) ? "MB51" : /estoques/i.test(titulo) ? "ZPP12" : /embarques/i.test(titulo) ? "ZS69" : "";
   if (!T || !naSelecao()) { console.error("[FSC] Abra a tela de seleção da MB51, ZPP12 ou ZS69 antes de rodar. Título: " + titulo); return; }
-  const centros = TESTE.ativo ? TESTE.centros : CENTROS;
-  const meses = []; for (let m = TESTE.ativo ? MES_FIM : MES_INI; m <= MES_FIM; m++) meses.push(m);
+  const centros = CENTROS;
+  const meses = MESES_PEDIDOS;
   const data = (d, m, a = ANO) => `${pad(d)}.${pad(m)}.${a}`;
   const fimDoMes = (a, m) => new Date(a, m, 0).getDate();
   const dias = (m) => TESTE.ativo ? [TESTE.dia_ini, Math.min(TESTE.dia_fim, fimDoMes(ANO, m))] : [1, fimDoMes(ANO, m)];
@@ -338,31 +382,17 @@
 
   // ---------------------------------------------- controle ------------------------------------
   // guardado no próprio navegador (localStorage do Fiori): sobrevive a fechar a aba e a rodar de novo
-  const CHAVE = "FSC_CONTROLE_EXTRACAO";
-  const lerControle = () => { try { return JSON.parse(localStorage.getItem(CHAVE) || "{}"); } catch (_) { return {}; } };
   const anotar = (t, status, obs) => { const c = lerControle();
     c[t.arquivo] = { transacao: T, item: t.rotulo, status, obs: (obs || "").slice(0, 300), quando: new Date().toLocaleString("pt-BR") };
     localStorage.setItem(CHAVE, JSON.stringify(c)); };
-  window.FSC_CONTROLE = (baixar = true) => {
-    const c = lerControle();
-    const linhas = Object.entries(c).map(([arquivo, r]) => ({ transacao: r.transacao, item: r.item, status: r.status, arquivo, quando: r.quando, obs: r.obs }))
-      .sort((a, b) => (a.transacao + a.arquivo).localeCompare(b.transacao + b.arquivo));
-    const resumo = {}; for (const l of linhas) { const k = `${l.transacao} ${l.status}`; resumo[k] = (resumo[k] || 0) + 1; }
-    console.table(resumo); console.table(linhas);
-    if (baixar) { const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob(["\ufefftransacao;item;status;arquivo;quando;obs\r\n" +
-        linhas.map(l => [l.transacao, l.item, l.status, l.arquivo, l.quando, l.obs.replace(/;/g, ",")].join(";")).join("\r\n")], { type: "text/csv" }));
-      a.download = `controle_extracao_console ${Date.now()}.csv`; a.click(); }
-    return resumo;
-  };
-  window.FSC_ESQUECER = (texto) => {             // ex.: FSC_ESQUECER("Mov Pap BE01 Mar26") para baixar de novo
-    const c = lerControle(); let n = 0; for (const k of Object.keys(c)) if (k.includes(texto)) { delete c[k]; n++; }
-    localStorage.setItem(CHAVE, JSON.stringify(c)); return `${n} item(ns) esquecido(s)`;
-  };
   const controle = lerControle();
   const feitos = (t) => !REFAZER && controle[t.arquivo] && ["SALVO", "SEM DADOS"].includes(controle[t.arquivo].status);
   const pendentes = tarefas.filter(t => !feitos(t));
 
+  if (MARCAR) {
+    for (const t of pendentes) anotar(t, "SALVO", "marcado à mão (baixado antes do controle)");
+    dizer(`${T}: ${pendentes.length} item(ns) marcados como SALVO no controle, sem rodar nada.`); return;
+  }
   const faixa = meses.length > 1 ? `${pad(meses[0])}-${pad(meses[meses.length - 1])}/${ANO}` : `${pad(meses[0])}/${ANO}`;
   dizer(`Início: ${T} ${faixa}, ${tarefas.length} arquivo(s), ${tarefas.length - pendentes.length} já feitos pelo controle, ` +
         `${pendentes.length} a fazer${TESTE.ativo ? " (TESTE)" : ""}`);
@@ -401,4 +431,13 @@
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" }));
   a.download = `log_extracao_console ${T} ${ANO}-${pad(meses[meses.length - 1])} ${Date.now()}.txt`; a.click();
+  };
+
+  console.log("[FSC] Robô carregado. Nada foi executado. Exemplos:\n" +
+    '  FSC_RODAR({ meses: "1-11" })                 jan a nov, 15 centros\n' +
+    "  FSC_RODAR({ meses: [12] })                   só dezembro\n" +
+    '  FSC_RODAR({ meses: [11], centros: ["BE01"] }) um centro\n' +
+    "  FSC_RODAR({ meses: [11], teste: true })      teste rápido (BE01, dias 1 a 3)\n" +
+    "  FSC_RODAR({ meses: [11], marcar: true })     marca como já baixado, sem rodar\n" +
+    "  FSC_CONTROLE()   FSC_ESQUECER(\"Mov Pap BE01 Mar26\")   FSC_PARAR = true");
 })();
