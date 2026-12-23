@@ -11,12 +11,16 @@
 //
 // Como usar: abra a transação no Fiori, na tela de seleção. F12 > Console, cole tudo, Enter.
 // Parar no meio: digite  FSC_PARAR = true  e Enter. Na primeira vez, permita "vários downloads".
+// CONTROLE: o navegador guarda o que já saiu (SALVO / SEM DADOS). Rodar de novo só faz o que falta
+// (ERRO ou nunca feito). Ver o controle a qualquer hora:  FSC_CONTROLE()   (também baixa um CSV).
+// Rodada longa: deixe a aba do SAP numa janela própria, sem minimizar.
 // Os campos são achados pelo nome técnico do SAP (lsdata), não pela posição na tela.
 // ---------------------------------------------------------------------------------------------
 (async () => {
   // ========================= O QUE EXTRAIR (ajuste aqui) =====================================
-  const ANO = 2026, MES = 11;
-  const TESTE = { ativo: true, centros: ["BE01"], dia_ini: 1, dia_fim: 3 };  // MB51/ZS69: só estes dias; ZPP12: só o fim do mês
+  const ANO = 2026, MES_INI = 1, MES_FIM = 11;     // meses de ANO; a ZPP12 pega também o fim do mês anterior a MES_INI
+  const REFAZER = false;                           // true = ignora o controle e baixa tudo de novo
+  const TESTE = { ativo: true, centros: ["BE01"], dia_ini: 1, dia_fim: 3 };  // teste: só MES_FIM, estes centros e dias
   const CENTROS = ["BE01", "FS01", "GO01", "HZ01", "IT01", "JD01", "JT01", "MN01", "MU01", "PC01", "PI01",
                    "RV01", "RN01", "SL01", "SZ01"];
   const DEPOSITO_MB51 = { GO01: "DP02", PI01: "DP02", "*": "DP01" };
@@ -31,7 +35,13 @@
   window.FSC_PARAR = false;
   const log = [], resultado = []; window.FSC_LOG = log; window.FSC_RESULTADO = resultado;
   const dizer = (s) => { const l = `${new Date().toLocaleTimeString("pt-BR")}  ${s}`; log.push(l); console.log("[FSC] " + l); };
-  const dorme = (ms) => new Promise(r => setTimeout(r, ms));
+  // aba em segundo plano: o Chrome segura o setTimeout da página (até 1x por minuto); o de um Worker não
+  const relogio = (() => { try {
+    const w = new Worker(URL.createObjectURL(new Blob(["onmessage=e=>setTimeout(()=>postMessage(e.data[0]),e.data[1])"], { type: "text/javascript" })));
+    const fila = new Map(); let n = 0; w.onmessage = (e) => { const r = fila.get(e.data); fila.delete(e.data); r && r(); };
+    return (ms) => new Promise(r => { const id = ++n; fila.set(id, r); w.postMessage([id, ms]); });
+  } catch (_) { return null; } })();
+  const dorme = (ms) => relogio ? relogio(ms) : new Promise(r => setTimeout(r, ms));
 
   // --------------------------------------------- acesso à tela ---------------------------------
   const doc = () => { const f = document.getElementById("application-Shell-startGUI-iframe"); return (f && f.contentDocument) || document; };
@@ -257,21 +267,24 @@
   const T = /documentos de material/i.test(titulo) ? "MB51" : /estoques/i.test(titulo) ? "ZPP12" : /embarques/i.test(titulo) ? "ZS69" : "";
   if (!T || !naSelecao()) { console.error("[FSC] Abra a tela de seleção da MB51, ZPP12 ou ZS69 antes de rodar. Título: " + titulo); return; }
   const centros = TESTE.ativo ? TESTE.centros : CENTROS;
-  const ultimo = new Date(ANO, MES, 0).getDate();
-  const dIni = TESTE.ativo ? TESTE.dia_ini : 1, dFim = TESTE.ativo ? Math.min(TESTE.dia_fim, ultimo) : ultimo;
-  const data = (d, m = MES, a = ANO) => `${pad(d)}.${pad(m)}.${a}`;
-  const teste = TESTE.ativo && T !== "ZPP12" ? ` TESTE ${pad(dIni)}-${pad(dFim)}` : "";
+  const meses = []; for (let m = TESTE.ativo ? MES_FIM : MES_INI; m <= MES_FIM; m++) meses.push(m);
+  const data = (d, m, a = ANO) => `${pad(d)}.${pad(m)}.${a}`;
+  const fimDoMes = (a, m) => new Date(a, m, 0).getDate();
+  const dias = (m) => TESTE.ativo ? [TESTE.dia_ini, Math.min(TESTE.dia_fim, fimDoMes(ANO, m))] : [1, fimDoMes(ANO, m)];
+  const sufixoTeste = (m) => TESTE.ativo && T !== "ZPP12" ? ` TESTE ${pad(dias(m)[0])}-${pad(dias(m)[1])}` : "";
+  const nomeMes = (m, a = ANO) => `${MESES[m - 1]}${pad(a % 100)}`;
   const tarefas = [];
 
   if (T === "MB51") {
-    for (const c of centros) for (const [rot, mats] of [["Pap", ["B-*"]], ["Terc", ["I-*", "T-*"]]])
+    for (const m of meses) for (const c of centros) for (const [rot, mats] of [["Pap", ["B-*"]], ["Terc", ["I-*", "T-*"]]]) {
+      const [d1, d2] = dias(m);
       tarefas.push({
-        rotulo: `${c} ${rot}`, arquivo: `${pad(MES)} - Mov ${rot} ${c} ${MESES[MES - 1]}${pad(ANO % 100)}${teste}.txt`,
+        rotulo: `${c} ${rot} ${pad(m)}/${ANO}`, arquivo: `${pad(m)} - Mov ${rot} ${c} ${nomeMes(m)}${sufixoTeste(m)}.txt`,
         async preencher() {
           await digitar(campo("ctxtMATNR-LOW"), "", "Material"); await multipla("btn%_MATNR_%_APP_%-VALU_PUSH", mats);
           await digitar(campo("ctxtWERKS-LOW"), c, "Centro"); await digitar(campo("ctxtWERKS-HIGH"), "", "Centro até");
           await digitar(campo("ctxtLGORT-LOW"), DEPOSITO_MB51[c] || DEPOSITO_MB51["*"], "Depósito"); await digitar(campo("ctxtLGORT-HIGH"), "", "Depósito até");
-          await digitar(campo("ctxtBUDAT-LOW"), data(dIni), "Data de"); await digitar(campo("ctxtBUDAT-HIGH"), data(dFim), "Data até");
+          await digitar(campo("ctxtBUDAT-LOW"), data(d1, m), "Data de"); await digitar(campo("ctxtBUDAT-HIGH"), data(d2, m), "Data até");
           await digitar(campo("ctxtALV_DEF"), LAYOUT_MB51, "Layout");
         },
         temResultado: () => temGrade(0),
@@ -280,12 +293,14 @@
         menu: ["wnd[0]/mbar/menu[0]", "wnd[0]/mbar/menu[0]/menu[1]", "wnd[0]/mbar/menu[0]/menu[1]/menu[1]"],
         formato: /tabulador/i, posFormato: 1,
       });
+    }
   } else if (T === "ZPP12") {
-    const periodos = TESTE.ativo ? [[ANO, MES]] : [MES === 1 ? [ANO - 1, 12] : [ANO, MES - 1], [ANO, MES]];
+    // estoque no fim de cada mês, mais o fim do mês anterior ao primeiro (31/12 do ano anterior = inicial de janeiro)
+    const periodos = (TESTE.ativo ? [] : [meses[0] === 1 ? [ANO - 1, 12] : [ANO, meses[0] - 1]]).concat(meses.map(m => [ANO, m]));
     for (const [a, m] of periodos) for (const c of centros) for (const [rot, mats] of [["Klabin", ["B-*"]], ["Terc", ["I-*", "T-*"]]]) {
-      const dia = new Date(a, m, 0).getDate();
+      const dia = fimDoMes(a, m);
       tarefas.push({
-        rotulo: `${c} ${rot} ${data(dia, m, a)}`, arquivo: `${pad(m)} - Est Pap ${rot} ${c} ${pad(dia)}${MESES[m - 1]}${pad(a % 100)}.txt`,
+        rotulo: `${c} ${rot} ${data(dia, m, a)}`, arquivo: `${pad(m)} - Est Pap ${rot} ${c} ${pad(dia)}${nomeMes(m, a)}.txt`,
         async preencher() {
           await digitar(campo("ctxtS_WERKS-LOW"), c, "Centro"); await digitar(campo("ctxtS_WERKS-HIGH"), "", "Centro até");
           await digitar(campo("ctxtS_MTART-LOW"), TIPOS_ZPP12[0], "Tipo de material");     // obrigatório antes das múltiplas
@@ -301,13 +316,14 @@
       });
     }
   } else {
-    for (const c of centros)
+    for (const m of meses) for (const c of centros) {
+      const [d1, d2] = dias(m);
       tarefas.push({
-        rotulo: c, arquivo: `${pad(MES)} - Faturamento SAP ${c} ${MESES[MES - 1]}${pad(ANO % 100)}${teste}.txt`,
+        rotulo: `${c} ${pad(m)}/${ANO}`, arquivo: `${pad(m)} - Faturamento SAP ${c} ${nomeMes(m)}${sufixoTeste(m)}.txt`,
         async preencher() {
           await digitar(campo("ctxtS_VKORG-LOW"), ORGS_ZS69[0], "Organização vendas");     // obrigatórios primeiro
           await digitar(campo("ctxtS_WERKS-LOW"), c, "Centro"); await digitar(campo("ctxtS_WERKS-HIGH"), "", "Centro até");
-          await digitar(campo("ctxtS_DOCDAT-LOW"), data(dIni), "Data emissão de"); await digitar(campo("ctxtS_DOCDAT-HIGH"), data(dFim), "Data emissão até");
+          await digitar(campo("ctxtS_DOCDAT-LOW"), data(d1, m), "Data emissão de"); await digitar(campo("ctxtS_DOCDAT-HIGH"), data(d2, m), "Data emissão até");
           await digitar(campo("txtS_GPROD-LOW"), GRUPOS_ZS69[0], "Grupo de Produto");
           clicar(campo("radP_DET"), "Detalhado"); await quieto(300);
           await multipla("btn%_S_VKORG_%_APP_%-VALU_PUSH", ORGS_ZS69);
@@ -317,11 +333,40 @@
         menu: ["wnd[0]/mbar/menu[0]", "wnd[0]/mbar/menu[0]/menu[1]", "wnd[0]/mbar/menu[0]/menu[1]/menu[2]"],
         formato: /n[aã]o convert/i, posFormato: 0,
       });
+    }
   }
 
-  // --------------------------------------------- execução ----------------------------------------
-  dizer(`Início: ${T} ${pad(MES)}/${ANO}, ${tarefas.length} arquivo(s)${TESTE.ativo ? " (TESTE)" : ""}`);
-  for (const t of tarefas) {
+  // ---------------------------------------------- controle ------------------------------------
+  // guardado no próprio navegador (localStorage do Fiori): sobrevive a fechar a aba e a rodar de novo
+  const CHAVE = "FSC_CONTROLE_EXTRACAO";
+  const lerControle = () => { try { return JSON.parse(localStorage.getItem(CHAVE) || "{}"); } catch (_) { return {}; } };
+  const anotar = (t, status, obs) => { const c = lerControle();
+    c[t.arquivo] = { transacao: T, item: t.rotulo, status, obs: (obs || "").slice(0, 300), quando: new Date().toLocaleString("pt-BR") };
+    localStorage.setItem(CHAVE, JSON.stringify(c)); };
+  window.FSC_CONTROLE = (baixar = true) => {
+    const c = lerControle();
+    const linhas = Object.entries(c).map(([arquivo, r]) => ({ transacao: r.transacao, item: r.item, status: r.status, arquivo, quando: r.quando, obs: r.obs }))
+      .sort((a, b) => (a.transacao + a.arquivo).localeCompare(b.transacao + b.arquivo));
+    const resumo = {}; for (const l of linhas) { const k = `${l.transacao} ${l.status}`; resumo[k] = (resumo[k] || 0) + 1; }
+    console.table(resumo); console.table(linhas);
+    if (baixar) { const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufefftransacao;item;status;arquivo;quando;obs\r\n" +
+        linhas.map(l => [l.transacao, l.item, l.status, l.arquivo, l.quando, l.obs.replace(/;/g, ",")].join(";")).join("\r\n")], { type: "text/csv" }));
+      a.download = `controle_extracao_console ${Date.now()}.csv`; a.click(); }
+    return resumo;
+  };
+  window.FSC_ESQUECER = (texto) => {             // ex.: FSC_ESQUECER("Mov Pap BE01 Mar26") para baixar de novo
+    const c = lerControle(); let n = 0; for (const k of Object.keys(c)) if (k.includes(texto)) { delete c[k]; n++; }
+    localStorage.setItem(CHAVE, JSON.stringify(c)); return `${n} item(ns) esquecido(s)`;
+  };
+  const controle = lerControle();
+  const feitos = (t) => !REFAZER && controle[t.arquivo] && ["SALVO", "SEM DADOS"].includes(controle[t.arquivo].status);
+  const pendentes = tarefas.filter(t => !feitos(t));
+
+  const faixa = meses.length > 1 ? `${pad(meses[0])}-${pad(meses[meses.length - 1])}/${ANO}` : `${pad(meses[0])}/${ANO}`;
+  dizer(`Início: ${T} ${faixa}, ${tarefas.length} arquivo(s), ${tarefas.length - pendentes.length} já feitos pelo controle, ` +
+        `${pendentes.length} a fazer${TESTE.ativo ? " (TESTE)" : ""}`);
+  for (const [n, t] of pendentes.entries()) {
     const item = { transacao: T, item: t.rotulo, arquivo: t.arquivo, status: "", obs: "" };
     resultado.push(item);
     const t0 = Date.now();
@@ -329,7 +374,7 @@
       if (window.FSC_PARAR) throw new Error("PARADO pelo usuário");
       await voltarParaSelecao();
       await t.preencher();
-      dizer(`${t.rotulo}: executando...`);
+      dizer(`[${n + 1}/${pendentes.length}] ${t.rotulo}: executando...`);
       const [r, msg] = await executarEEsperar(t.temResultado);
       if (r === "SEM DADOS") { item.status = "SEM DADOS"; item.obs = msg; }
       else if (t.vazio()) { item.status = "SEM DADOS"; item.obs = "lista só com cabeçalho"; }
@@ -338,16 +383,22 @@
       item.status = /PARADO/.test(e.message) ? "PARADO" : "ERRO"; item.obs = e.message + (/PARADO/.test(e.message) ? "" : diagnostico());
       try { if (visivel(porId("UpDownDialogCancel"))) { clicar(porId("UpDownDialogCancel")); await quieto(); } await fecharQualquerDialogo(); } catch (_) { }
     }
+    if (item.status !== "PARADO") anotar(t, item.status, item.obs);
     dizer(`${t.rotulo}: ${item.status}${item.obs ? " – " + item.obs : ""} (${Math.round((Date.now() - t0) / 1000)} s)`);
     if (item.status === "PARADO") break;
+    // 3 erros seguidos costumam ser sessão do SAP expirada ou tela travada: para em vez de marcar tudo como ERRO
+    if (resultado.slice(-3).length === 3 && resultado.slice(-3).every(r => r.status === "ERRO")) {
+      dizer("3 erros seguidos: parei. Confira se a sessão do SAP não caiu, abra a transação de novo e rode de novo (o controle pula o que já saiu).");
+      break;
+    }
   }
   try { await voltarParaSelecao(); } catch (_) { }
   const cont = resultado.reduce((a, r) => (a[r.status] = (a[r.status] || 0) + 1, a), {});
-  dizer("Fim: " + Object.entries(cont).map(([k, v]) => `${v} ${k}`).join(", "));
+  dizer("Fim desta rodada: " + (Object.entries(cont).map(([k, v]) => `${v} ${k}`).join(", ") || "nada a fazer"));
   console.table(resultado);
   const txt = log.join("\r\n") + "\r\n\r\ntransacao;item;status;arquivo;obs\r\n" +
     resultado.map(r => [r.transacao, r.item, r.status, r.arquivo, r.obs].join(";")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" }));
-  a.download = `log_extracao_console ${T} ${ANO}-${pad(MES)} ${Date.now()}.txt`; a.click();
+  a.download = `log_extracao_console ${T} ${ANO}-${pad(meses[meses.length - 1])} ${Date.now()}.txt`; a.click();
 })();
