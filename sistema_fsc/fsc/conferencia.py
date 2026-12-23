@@ -48,6 +48,7 @@ class Lido:
     lotes: int = 0
     lotes_rodape: int | None = None
     orgs: set = field(default_factory=set)
+    subtotais: int = 0                    # MB51: linhas de subtotal (sem documento)
     erro: str = ""
 
 
@@ -76,6 +77,7 @@ def _grupo_do_nome(nome: str) -> str:
 def _ler_mb51(lido: Lido, regs):
     dados = [r for r in regs if r.get("Doc.material")]
     lido.linhas = len(dados)
+    lido.subtotais = sum(1 for r in regs if not r.get("Doc.material") and _num(r.get("Quantidade")) is not None)
     lido.soma = sum(_num(r.get("Quantidade")) or 0.0 for r in dados)
     lido.centros = {(r.get("Centro") or "").upper() for r in dados if r.get("Centro")}
     lido.grupo = _grupo_dos_materiais(r.get("Material") for r in dados)
@@ -229,7 +231,11 @@ def conferir(pastas, ano: int, mes: int, cfg: dict, p: Parametros, trilha: str =
             problemas.append(("CENTRO ERRADO", f"dentro do arquivo vem {', '.join(sorted(outros))}"))
         if l.grupo == "MISTO":
             problemas.append(("GRUPO ERRADO", "materiais B- misturados com I-/T- no mesmo arquivo"))
-        if l.total_rodape is not None and abs(l.soma - l.total_rodape) > TOLERANCIA_T:
+        so_subtotais = l.linhas == 0 and l.subtotais and abs(l.total_rodape or 0) > TOLERANCIA_T
+        if so_subtotais:
+            problemas.append(("SÓ SUBTOTAIS", "a lista foi gravada só com os subtotais, sem as linhas de detalhe: "
+                                              "expanda a lista (ou confira o layout) e grave de novo"))
+        elif l.total_rodape is not None and abs(l.soma - l.total_rodape) > TOLERANCIA_T:
             problemas.append(("TOTAL DIFERE", f"soma das linhas {_fmt(l.soma)} x rodapé do SAP {_fmt(l.total_rodape)}"))
         if l.lotes_rodape is not None and l.lotes != l.lotes_rodape:
             problemas.append(("TOTAL DIFERE", f"{l.lotes} lotes lidos x {l.lotes_rodape} no rodapé"))

@@ -159,3 +159,11 @@ def test_mb51_txt_com_titulos_curtos_e_importado(tmp_path, p):
     assert fonte == "MB51"
     lista, subtotais = gm.tratar_registros("totais", dados, d / "11 - Mov Pap BE01 Nov26.txt", [])
     assert len(lista) == 2 and subtotais == 1
+
+
+def test_mb51_so_com_subtotais(tmp_path, p):
+    d = mes_completo(tmp_path, "BE01")
+    mb51_txt(d / "11 - Mov Pap BE01 Nov26.txt", "BE01", [], rodape=56.35)
+    res = cf.conferir([tmp_path], 2026, 11, CFG, p)
+    assert status(res, "BE01", "MB51", "B-*")["status"] == "SÓ SUBTOTAIS"
+    assert not res["ok"]
