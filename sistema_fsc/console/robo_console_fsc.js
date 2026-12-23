@@ -65,7 +65,13 @@
   window.FSC_RODAR = async (op = {}) => {
   if (window.FSC_RODANDO) { console.error("[FSC] já há uma rodada em andamento (FSC_PARAR = true para parar)"); return; }
   window.FSC_RODANDO = true;
-  try { await rodar(op); } finally { window.FSC_RODANDO = false; }
+  // um alert() do Fiori (ex.: "ICMENOSESSION", sessão encerrada no servidor) congela a página até alguém
+  // clicar OK. Durante a rodada, o alerta vira registro no log e o robô para sozinho.
+  const janelas = [window]; try { const f = document.getElementById("application-Shell-startGUI-iframe"); if (f && f.contentWindow) janelas.push(f.contentWindow); } catch (_) { }
+  const originais = janelas.map(w => w.alert);
+  window.FSC_ALERTA = "";
+  janelas.forEach(w => { w.alert = (msg) => { window.FSC_ALERTA = String(msg || "").replace(/\s+/g, " ").trim(); console.warn("[FSC] alerta do SAP: " + window.FSC_ALERTA); }; });
+  try { await rodar(op); } finally { window.FSC_RODANDO = false; janelas.forEach((w, i) => { try { w.alert = originais[i]; } catch (_) { } }); }
   };
   const rodar = async (op) => {
   const ANO = op.ano || 2026;
@@ -113,6 +119,7 @@
     const t0 = Date.now();
     while (true) {
       if (window.FSC_PARAR) throw new Error("PARADO pelo usuário");
+      if (window.FSC_ALERTA) throw new Error("SESSÃO: alerta do SAP: " + window.FSC_ALERTA);
       let ok = false; try { ok = !!cond(); } catch (e) { ok = false; }
       if (ok) return;
       if (Date.now() - t0 > limite) throw new Error(`esperei ${Math.round(limite / 1000)} s e não apareceu: ${oque}`);
@@ -414,6 +421,12 @@
       try { if (visivel(porId("UpDownDialogCancel"))) { clicar(porId("UpDownDialogCancel")); await quieto(); } await fecharQualquerDialogo(); } catch (_) { }
     }
     if (item.status !== "PARADO") anotar(t, item.status, item.obs);
+    if (window.FSC_ALERTA) {
+      dizer(`${t.rotulo}: ${item.status} – ${item.obs}`);
+      dizer("O SAP encerrou a sessão (" + window.FSC_ALERTA + "). Parei. Recarregue o Fiori (F5), entre de novo, abra a transação, " +
+            "cole o robô e rode o mesmo comando: o controle pula o que já saiu.");
+      break;
+    }
     dizer(`${t.rotulo}: ${item.status}${item.obs ? " – " + item.obs : ""} (${Math.round((Date.now() - t0) / 1000)} s)`);
     if (item.status === "PARADO") break;
     // 3 erros seguidos costumam ser sessão do SAP expirada ou tela travada: para em vez de marcar tudo como ERRO
