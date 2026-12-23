@@ -14,6 +14,8 @@ USO
     python fechamento.py tudo --ano 2026 PASTA [PASTA ...]      importa e gera o relatório
     python fechamento.py importar PASTA [PASTA ...]
     python fechamento.py relatorio --ano 2026
+    python fechamento.py conferir --ano 2026 --mes 11 [PASTA]   confere os arquivos do mês (centro x transação x grupo):
+                                                                o que faltou, veio vazio, centro errado, total != rodapé
     opções: --banco C:\\FSC\\fsc.db   --saida C:\\FSC\\relatorios   --abrir (abre o HTML no navegador)
 
 Sem PASTA, usa as pastas de config_fechamento.json ("pastas_entrada").
@@ -31,7 +33,7 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 
-from fsc import VERSAO, banco, calculo, importar, parametros, relatorio_html, relatorio_xlsx, situacao  # noqa: E402
+from fsc import VERSAO, banco, calculo, conferencia, importar, parametros, relatorio_html, relatorio_xlsx, situacao  # noqa: E402
 
 CONFIG = AQUI / "config_fechamento.json"
 PADRAO = {"banco": str(AQUI / "dados" / "fsc.db"), "saida": str(AQUI / "relatorios"),
@@ -142,6 +144,16 @@ def cmd_relatorio(con, p, ano, saida, avisar=print) -> Path:
 
 
 TRANSACOES_MES = ("MB51", "ZPP12", "ZS69")
+CONFIG_EXTRACAO = AQUI / "config_extracao.json"
+
+
+def cmd_conferir(p, pastas, ano: int, mes: int, avisar=print) -> dict:
+    """Confere os arquivos do mês nas pastas: cada centro x transação x grupo do config_extracao.json."""
+    existentes = [Path(x) for x in pastas if Path(x).exists()]
+    res = conferencia.conferir(existentes, ano, mes, conferencia.carregar_cfg(CONFIG_EXTRACAO), p)
+    for linha in conferencia.texto(res):
+        avisar(linha)
+    return res
 
 
 def atualizar_mes(ano: int, mes: int, sap: bool = True, refazer: bool = False, simular: bool = False,
@@ -186,6 +198,7 @@ def atualizar_mes(ano: int, mes: int, sap: bool = True, refazer: bool = False, s
     else:
         avisar("=== 1/3 Extração SAP: pulada (só recalcular) ===")
     p = p or parametros.carregar()
+    out["conferencia_arquivos"] = cmd_conferir(p, cfg["pastas_entrada"], ano, mes, avisar)
     con = banco.abrir(cfg["banco"])
     try:
         avisar("=== 2/3 Importação ===")
@@ -206,7 +219,7 @@ def atualizar_mes(ano: int, mes: int, sap: bool = True, refazer: bool = False, s
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Resumo FSC KE: importa os arquivos e gera o relatório HTML.")
-    ap.add_argument("comando", choices=["mes", "tudo", "importar", "relatorio"])
+    ap.add_argument("comando", choices=["mes", "tudo", "importar", "relatorio", "conferir"])
     ap.add_argument("pastas", nargs="*", help="pastas (ou arquivos) com MB51, ZPP12, ZS69 e export do BI")
     ap.add_argument("--ano", type=int, default=dt.date.today().year)
     ap.add_argument("--mes", type=int, help="mês do comando 'mes' (padrão: mês anterior)")
@@ -233,6 +246,12 @@ def main(argv=None) -> int:
             webbrowser.open(Path(out["relatorio"]).resolve().as_uri())
         return 0
     p = parametros.carregar()
+    if a.comando == "conferir":
+        hoje = dt.date.today()
+        mes = a.mes or (hoje.month - 1 or 12)
+        ano = a.ano if a.mes else (hoje.year if hoje.month > 1 else hoje.year - 1)
+        res = cmd_conferir(p, a.pastas or cfg["pastas_entrada"], ano, mes)
+        return 0 if res["ok"] else 1
     con = banco.abrir(cfg["banco"])
     try:
         if a.comando in ("tudo", "importar"):

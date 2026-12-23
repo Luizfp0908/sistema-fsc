@@ -89,6 +89,22 @@ JEITO RAPIDO (tela "Fechamento do mes", a primeira do menu):
      soltar o BI ou mudar o Total Waste).
    Linha de comando: python fechamento.py mes --ano 2026 --mes 11   (ou --sem-sap)
 
+CONFERENCIA DOS ARQUIVOS (roda sozinha no "Atualizar mes", antes de importar)
+   Para cada centro do config_extracao.json x transacao (MB51, ZPP12, ZS69) x grupo (B-* e I-*/T-*),
+   e para a ZPP12 tambem o mes anterior, o log mostra:
+     FALTA          nao veio arquivo (centro sem NENHUM arquivo aparece numa linha so)
+     SEM DADOS      o arquivo veio vazio (pode ser normal, ex. centro sem terceiros), ou nao ha
+                    arquivo e o log_extracao_console do robo de console (na mesma pasta) diz SEM
+                    DADOS para aquele centro/grupo/transacao/mes. Rodada de TESTE nao conta, e
+                    se a rodada mais nova deu ERRO continua FALTA. Deixe o log junto dos TXT.
+     CENTRO ERRADO  o centro dentro do arquivo nao e o do nome
+     TOTAL DIFERE   soma das linhas diferente do total do rodape do SAP (arquivo cortado/incompleto)
+     SO SUBTOTAIS   MB51 gravada so com subtotais (sem linhas de detalhe): grave de novo
+     REPETIDO       dois arquivos para a mesma casa
+   Na ZS69 avisa quando uma das org. de vendas (0020, 1220) nao aparece. Vale para arquivo do robo,
+   do console do Fiori ou baixado na mao: so olha o conteudo.
+   Linha de comando: python fechamento.py conferir --ano 2026 --mes 11 [PASTA]
+
 PASSO A PASSO PELA TELA "EXTRAIR SAP" (escolher centros/transacoes a mao):
 1. Abra o SAP Logon e entre no PROD (uma sessao so; nao use o SAP enquanto o robo trabalha).
 2. Duplo clique em "Abrir Sistema.bat" e va em "Extrair SAP" (abre so no seu computador).

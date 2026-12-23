@@ -122,6 +122,11 @@ ALIASES.update({
     norm("Estoque livre"): "Peso (t)",
     norm("Diâmetro externo"): "Diam Ext", norm("Diametro Ext"): "Diam Ext",
     norm("Nome do usuario"): "Nome do usuário", norm("Deposito"): "Depósito",
+    # títulos curtos do export da MB51 em .txt ("Lista de documentos de material")
+    norm("Cen."): "Centro", norm("TMv"): "Tipo de movimento", norm("OrdCliente"): "Ordem do cliente",
+    norm("NºItOCl"): "Item ord.cliente", norm("E"): "Estoque especial", norm("Entrado"): "Data de entrada",
+    norm("Hora"): "Hora do registro", norm("UMR"): "UM registro", norm("Qtd UMReg."): "Qtd.  UM registro",
+    norm("Usuário"): "Nome do usuário", norm("Dep."): "Depósito", norm("Doc.mat."): "Doc.material",
 })
 
 
